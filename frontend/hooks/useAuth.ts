@@ -65,7 +65,12 @@ function init() {
 
   // Show the cached user immediately, then revalidate.
   const cached = readCachedUser();
-  if (cached) setState({ status: "authenticated", user: cached });
+  if (cached) {
+    // Re-mirror the routing cookies first: if the browser dropped them but kept
+    // localStorage, proxy.ts would bounce every redirect back to /login.
+    setSession(token, cached.role);
+    setState({ status: "authenticated", user: cached });
+  }
 
   api.auth
     .me()
