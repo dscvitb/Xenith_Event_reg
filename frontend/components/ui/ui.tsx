@@ -2,11 +2,15 @@
 
 /**
  * Shared UI kit. Import from "@/components/ui/ui".
- * Colours come from the @theme tokens in app/globals.css
- * (primary, accent, canvas, surface, ink, muted, line, success, warning, danger, info).
+ *
+ * World: Neon Late Show. Night ground, house-light text, pink neon for the one
+ * action that matters, spotlight amber for "waiting". Pill controls like tubes.
+ * States read by form as well as colour: solid = approved, dashed = pending,
+ * struck through = rejected. Tokens live in app/globals.css.
  */
 import Link from "next/link";
 import { forwardRef, useEffect, useId, useRef } from "react";
+import { motion } from "motion/react";
 import type {
   ButtonHTMLAttributes,
   ComponentProps,
@@ -25,27 +29,32 @@ type ButtonVariant = "primary" | "accent" | "secondary" | "ghost" | "danger" | "
 type ButtonSize = "sm" | "md" | "lg";
 
 const buttonBase =
-  "inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-colors " +
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary " +
-  "disabled:cursor-not-allowed disabled:opacity-60 select-none whitespace-nowrap";
+  "caps group/button inline-flex items-center justify-center gap-2.5 whitespace-nowrap select-none rounded-full " +
+  "transition-[background-color,color,border-color,box-shadow,transform] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] " +
+  "active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none disabled:active:scale-100";
 
 const buttonVariants: Record<ButtonVariant, string> = {
-  primary: "bg-primary text-white hover:bg-primary-hover shadow-sm",
-  accent: "bg-accent text-ink hover:bg-amber-400 shadow-sm",
-  secondary: "bg-surface text-ink border border-line hover:bg-canvas",
-  ghost: "text-muted hover:text-ink hover:bg-canvas",
-  danger: "bg-danger text-white hover:bg-red-700 shadow-sm",
-  success: "bg-success text-white hover:bg-green-700 shadow-sm",
+  // The lit tube: the one action that matters on a screen.
+  primary:
+    "bg-neon text-paper shadow-[0_8px_24px_-10px_rgb(255_62_154/0.7)] " +
+    "hover:bg-neon-hot hover:shadow-[0_0_0_1px_rgb(255_112_180/0.6),0_10px_34px_-6px_rgb(255_62_154/0.75)]",
+  accent: "bg-spot text-paper hover:bg-[color-mix(in_oklab,var(--color-spot),white_20%)] hover:shadow-[0_10px_30px_-10px_rgb(255_196_107/0.7)]",
+  success: "bg-success text-paper hover:bg-[color-mix(in_oklab,var(--color-success),white_20%)] hover:shadow-[0_10px_30px_-10px_rgb(99_242_196/0.6)]",
+  // An unlit tube: outline that warms to pink.
+  secondary:
+    "border border-ink/30 text-ink hover:border-neon hover:text-neon-core hover:shadow-[0_0_22px_-6px_rgb(255_62_154/0.7)]",
+  ghost: "text-muted hover:text-ink underline-offset-4 hover:underline",
+  danger: "bg-signal text-paper hover:bg-[color-mix(in_oklab,var(--color-signal),white_18%)] hover:shadow-[0_10px_30px_-10px_rgb(255_107_90/0.7)]",
 };
 
 const buttonSizes: Record<ButtonSize, string> = {
-  sm: "h-8 px-3 text-sm",
-  md: "h-10 px-4 text-sm",
-  lg: "h-12 px-6 text-base",
+  sm: "h-9 px-4 text-[0.6875rem]",
+  md: "h-11 px-6 text-[0.75rem]",
+  lg: "h-14 px-8 text-[0.8125rem]",
 };
 
 export function buttonClass(variant: ButtonVariant = "primary", size: ButtonSize = "md", className?: string) {
-  return cn(buttonBase, buttonVariants[variant], buttonSizes[size], className);
+  return cn(buttonBase, buttonVariants[variant], buttonSizes[size], variant === "ghost" && "px-1", className);
 }
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -56,7 +65,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { variant = "primary", size = "md", loading, fullWidth, className, children, disabled, type = "button", ...rest },
+  { variant = "primary", size = "md", loading, fullWidth, className, children, disabled, type = "button", style, ...rest },
   ref,
 ) {
   return (
@@ -66,6 +75,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       className={buttonClass(variant, size, cn(fullWidth && "w-full", className))}
+      style={style}
       {...rest}
     >
       {loading && <Spinner className="size-4" />}
@@ -80,19 +90,40 @@ export function ButtonLink({
   size = "md",
   fullWidth,
   className,
+  style,
   ...rest
 }: ComponentProps<typeof Link> & { variant?: ButtonVariant; size?: ButtonSize; fullWidth?: boolean }) {
-  return <Link className={buttonClass(variant, size, cn(fullWidth && "w-full", className))} {...rest} />;
+  return (
+    <Link
+      className={buttonClass(variant, size, cn(fullWidth && "w-full", className))}
+      style={style}
+      {...rest}
+    />
+  );
+}
+
+/** Arrow drawn to match the 1.5px rule weight; nudges forward on button hover. */
+export function Arrow({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 20 12"
+      className={cn("h-3 w-5 transition-transform duration-300 group-hover/button:translate-x-1", className)}
+      fill="none"
+      aria-hidden
+    >
+      <path d="M0 6h18M13 1l5 5-5 5" stroke="currentColor" strokeWidth="1.5" />
+    </svg>
+  );
 }
 
 // ---------- Layout ----------
 
 export function Container({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("mx-auto w-full max-w-5xl px-4 sm:px-6", className)} {...rest} />;
+  return <div className={cn("mx-auto w-full max-w-5xl px-5 sm:px-8", className)} {...rest} />;
 }
 
 export function Card({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("rounded-xl border border-line bg-surface shadow-sm", className)} {...rest} />;
+  return <div className={cn("rounded-2xl border border-mist bg-surface", className)} {...rest} />;
 }
 
 export function CardHeader({
@@ -107,10 +138,10 @@ export function CardHeader({
   className?: string;
 }) {
   return (
-    <div className={cn("flex items-start justify-between gap-4 border-b border-line px-5 py-4", className)}>
+    <div className={cn("flex items-start justify-between gap-4 border-b border-mist px-5 py-4", className)}>
       <div className="min-w-0">
-        <h2 className="text-base font-semibold text-ink">{title}</h2>
-        {description && <p className="mt-0.5 text-sm text-muted">{description}</p>}
+        <h2 className="caps text-[0.8125rem] text-ink">{title}</h2>
+        {description && <p className="mt-1 text-sm text-muted">{description}</p>}
       </div>
       {action}
     </div>
@@ -118,9 +149,10 @@ export function CardHeader({
 }
 
 export function CardBody({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("px-5 py-4", className)} {...rest} />;
+  return <div className={cn("px-5 py-5", className)} {...rest} />;
 }
 
+/** Page title set in the display voice. */
 export function PageHeader({
   title,
   description,
@@ -133,10 +165,10 @@ export function PageHeader({
   className?: string;
 }) {
   return (
-    <div className={cn("mb-6 flex flex-wrap items-end justify-between gap-4", className)}>
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-ink sm:text-3xl">{title}</h1>
-        {description && <p className="mt-1 text-muted">{description}</p>}
+    <div className={cn("mb-10 flex flex-wrap items-end justify-between gap-6 border-b border-mist pb-6", className)}>
+      <div className="min-w-0">
+        <h1 className="font-display text-[clamp(2.75rem,7vw,4.5rem)] text-balance text-ink">{title}</h1>
+        {description && <p className="mt-3 max-w-xl text-muted">{description}</p>}
       </div>
       {action}
     </div>
@@ -146,16 +178,22 @@ export function PageHeader({
 // ---------- Form controls ----------
 
 const controlBase =
-  "block w-full rounded-lg border bg-surface px-3 text-sm text-ink placeholder:text-muted/70 " +
-  "transition-colors focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary " +
-  "disabled:bg-canvas disabled:text-muted";
+  "block w-full rounded-xl border bg-surface px-4 text-[0.9375rem] text-ink placeholder:text-muted " +
+  "transition-[border-color,box-shadow] duration-300 focus:outline-none focus-visible:outline-none " +
+  "disabled:bg-fog disabled:text-muted";
 
 function controlClass(invalid: boolean | undefined, className?: string) {
-  return cn(controlBase, invalid ? "border-danger focus:ring-danger/25 focus:border-danger" : "border-line", className);
+  return cn(
+    controlBase,
+    invalid
+      ? "border-signal focus:shadow-[0_0_0_3px_rgb(255_107_90/0.25)]"
+      : "border-mist hover:border-rain focus:border-neon focus:shadow-[0_0_0_3px_rgb(255_62_154/0.22)]",
+    className,
+  );
 }
 
 export function Label({ className, ...rest }: ComponentProps<"label">) {
-  return <label className={cn("mb-1.5 block text-sm font-medium text-ink", className)} {...rest} />;
+  return <label className={cn("caps mb-2 block text-[0.6875rem] text-ink-soft", className)} {...rest} />;
 }
 
 /**
@@ -186,7 +224,11 @@ export function Field({
     <div className={className}>
       <Label htmlFor={id}>
         {label}
-        {required && <span className="ml-0.5 text-danger">*</span>}
+        {required && (
+          <span className="ml-1 text-signal" aria-hidden>
+            *
+          </span>
+        )}
       </Label>
       {children({
         id,
@@ -194,11 +236,11 @@ export function Field({
         "aria-describedby": error || hint ? msgId : undefined,
       })}
       {error ? (
-        <p id={msgId} className="mt-1.5 text-sm text-danger">
+        <p id={msgId} className="mt-2 text-sm text-signal">
           {error}
         </p>
       ) : hint ? (
-        <p id={msgId} className="mt-1.5 text-sm text-muted">
+        <p id={msgId} className="mt-2 text-sm text-muted">
           {hint}
         </p>
       ) : null}
@@ -209,7 +251,7 @@ export function Field({
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { invalid?: boolean }>(
   function Input({ className, invalid, ...rest }, ref) {
     const isInvalid = invalid ?? rest["aria-invalid"] === true;
-    return <input ref={ref} className={controlClass(isInvalid, cn("h-10", className))} {...rest} />;
+    return <input ref={ref} className={controlClass(isInvalid, cn("h-12", className))} {...rest} />;
   },
 );
 
@@ -217,9 +259,19 @@ export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSel
   function Select({ className, invalid, children, ...rest }, ref) {
     const isInvalid = invalid ?? rest["aria-invalid"] === true;
     return (
-      <select ref={ref} className={controlClass(isInvalid, cn("h-10 pr-8", className))} {...rest}>
-        {children}
-      </select>
+      <div className="relative">
+        <select ref={ref} className={controlClass(isInvalid, cn("h-12 appearance-none pr-10", className))} {...rest}>
+          {children}
+        </select>
+        <svg
+          viewBox="0 0 12 8"
+          className="pointer-events-none absolute right-4 top-1/2 h-2 w-3 -translate-y-1/2 text-muted"
+          fill="none"
+          aria-hidden
+        >
+          <path d="M1 1l5 5 5-5" stroke="currentColor" strokeWidth="1.5" />
+        </svg>
+      </div>
     );
   },
 );
@@ -229,7 +281,7 @@ export const Textarea = forwardRef<
   TextareaHTMLAttributes<HTMLTextAreaElement> & { invalid?: boolean }
 >(function Textarea({ className, invalid, ...rest }, ref) {
   const isInvalid = invalid ?? rest["aria-invalid"] === true;
-  return <textarea ref={ref} className={controlClass(isInvalid, cn("min-h-24 py-2", className))} {...rest} />;
+  return <textarea ref={ref} className={controlClass(isInvalid, cn("min-h-28 py-3", className))} {...rest} />;
 });
 
 // ---------- Feedback ----------
@@ -237,19 +289,19 @@ export const Textarea = forwardRef<
 type Tone = "neutral" | "primary" | "success" | "warning" | "danger" | "info";
 
 const badgeTones: Record<Tone, string> = {
-  neutral: "bg-canvas text-muted ring-line",
-  primary: "bg-primary-light text-primary ring-primary/20",
-  success: "bg-green-50 text-success ring-success/20",
-  warning: "bg-amber-50 text-amber-700 ring-warning/30",
-  danger: "bg-red-50 text-danger ring-danger/20",
-  info: "bg-sky-50 text-sky-700 ring-info/25",
+  neutral: "border-mist text-muted",
+  primary: "border-neon bg-neon text-paper",
+  success: "border-success bg-success text-paper",
+  warning: "border-dashed border-spot text-spot",
+  danger: "border-signal text-signal",
+  info: "border-silver/60 text-silver",
 };
 
 export function Badge({ tone = "neutral", className, ...rest }: HTMLAttributes<HTMLSpanElement> & { tone?: Tone }) {
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset",
+        "caps inline-flex h-6 items-center gap-1.5 rounded-full border-[1.5px] px-2.5 text-[0.625rem] leading-none",
         badgeTones[tone],
         className,
       )}
@@ -258,18 +310,13 @@ export function Badge({ tone = "neutral", className, ...rest }: HTMLAttributes<H
   );
 }
 
-const STATUS_TONE: Record<RegistrationStatus, Tone> = {
-  PENDING: "warning",
-  APPROVED: "success",
-  REJECTED: "danger",
-};
-
-/** PENDING / APPROVED / REJECTED badge in the spec's status colours. */
+/** Approved = solid mint, Pending = dashed amber outline, Rejected = struck through. */
 export function StatusBadge({ status, className }: { status: RegistrationStatus; className?: string }) {
+  if (status === "APPROVED") return <Badge tone="success" className={className}>{STATUS_LABEL.APPROVED}</Badge>;
+  if (status === "PENDING") return <Badge tone="warning" className={className}>{STATUS_LABEL.PENDING}</Badge>;
   return (
-    <Badge tone={STATUS_TONE[status]} className={className}>
-      <span className="size-1.5 rounded-full bg-current" aria-hidden />
-      {STATUS_LABEL[status]}
+    <Badge tone="danger" className={className}>
+      <span className="line-through decoration-[1.5px]">{STATUS_LABEL.REJECTED}</span>
     </Badge>
   );
 }
@@ -286,11 +333,11 @@ export function CheckedInBadge({ checkedIn, className }: { checkedIn: boolean; c
   );
 }
 
-const alertTones: Record<Exclude<Tone, "neutral" | "primary">, string> = {
-  success: "border-success/30 bg-green-50 text-green-900",
-  warning: "border-warning/40 bg-amber-50 text-amber-900",
-  danger: "border-danger/30 bg-red-50 text-red-900",
-  info: "border-info/30 bg-sky-50 text-sky-900",
+const alertTones: Record<Exclude<Tone, "neutral" | "primary">, { box: string; title: string }> = {
+  success: { box: "border-success/70", title: "text-success" },
+  warning: { box: "border-dashed border-spot/80", title: "text-spot" },
+  danger: { box: "border-signal/80", title: "text-signal" },
+  info: { box: "border-mist bg-fog", title: "text-ink" },
 };
 
 export function Alert({
@@ -306,47 +353,55 @@ export function Alert({
   action?: ReactNode;
   className?: string;
 }) {
+  const t = alertTones[tone];
   return (
     <div
       role={tone === "danger" ? "alert" : "status"}
-      className={cn("flex items-start gap-3 rounded-lg border px-4 py-3 text-sm", alertTones[tone], className)}
+      className={cn("flex items-start gap-4 rounded-xl border bg-surface px-4 py-3.5 text-sm", t.box, className)}
     >
       <div className="min-w-0 flex-1">
-        {title && <p className="font-semibold">{title}</p>}
-        {children && <div className={cn(title ? "mt-0.5" : null, "opacity-90")}>{children}</div>}
+        {title && <p className={cn("caps text-[0.6875rem]", t.title)}>{title}</p>}
+        {children && <div className={cn(title ? "mt-1.5" : null, "leading-relaxed text-ink-soft")}>{children}</div>}
       </div>
       {action}
     </div>
   );
 }
 
+/** Three bulbs chasing, like a marquee border. */
 export function Spinner({ className, label }: { className?: string; label?: string }) {
   return (
-    <svg
-      className={cn("size-5 animate-spin", className)}
-      viewBox="0 0 24 24"
-      fill="none"
+    <span
+      className={cn("inline-flex size-5 items-center justify-center gap-[3px]", className)}
       role={label ? "status" : undefined}
       aria-label={label}
       aria-hidden={label ? undefined : true}
     >
-      <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="3" className="opacity-25" />
-      <path d="M22 12a10 10 0 0 0-10-10" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
-    </svg>
+      {[0, 1, 2].map((i) => (
+        <span
+          key={i}
+          className="size-[22%] animate-pulse rounded-full bg-current"
+          style={{ animationDelay: `${i * 160}ms`, animationDuration: "900ms" }}
+        />
+      ))}
+    </span>
   );
 }
 
-/** Centered spinner for a whole page or section. */
+/** Centered loader for a whole page or section. */
 export function PageLoader({ label = "Loading" }: { label?: string }) {
   return (
-    <div className="flex min-h-[40vh] items-center justify-center text-primary">
-      <Spinner className="size-8" label={label} />
+    <div className="flex min-h-[40vh] flex-col items-center justify-center gap-3 text-neon">
+      <Spinner className="size-8" />
+      <p className="caps text-[0.6875rem] text-muted" role="status">
+        {label}
+      </p>
     </div>
   );
 }
 
 export function Skeleton({ className }: { className?: string }) {
-  return <div className={cn("animate-pulse rounded-md bg-line/70", className)} aria-hidden />;
+  return <div className={cn("animate-pulse rounded-lg bg-fog", className)} aria-hidden />;
 }
 
 export function EmptyState({
@@ -363,11 +418,11 @@ export function EmptyState({
   className?: string;
 }) {
   return (
-    <div className={cn("flex flex-col items-center px-6 py-12 text-center", className)}>
-      {icon && <div className="mb-3 text-muted">{icon}</div>}
-      <p className="font-semibold text-ink">{title}</p>
-      {description && <p className="mt-1 max-w-sm text-sm text-muted">{description}</p>}
-      {action && <div className="mt-5">{action}</div>}
+    <div className={cn("flex flex-col items-center px-6 py-16 text-center", className)}>
+      {icon && <div className="mb-4 text-spot">{icon}</div>}
+      <p className="font-display text-4xl text-balance">{title}</p>
+      {description && <p className="mt-3 max-w-sm text-muted">{description}</p>}
+      {action && <div className="mt-7">{action}</div>}
     </div>
   );
 }
@@ -375,9 +430,9 @@ export function EmptyState({
 /** Label/value pair for detail views. */
 export function DetailRow({ label, children }: { label: ReactNode; children: ReactNode }) {
   return (
-    <div className="flex items-baseline justify-between gap-4 py-2.5 text-sm">
-      <dt className="text-muted">{label}</dt>
-      <dd className="text-right font-medium text-ink break-all">{children}</dd>
+    <div className="flex items-baseline justify-between gap-6 border-b border-mist py-3 text-sm last:border-b-0">
+      <dt className="caps text-[0.6875rem] text-muted">{label}</dt>
+      <dd className="tabular text-right font-semibold text-ink break-all">{children}</dd>
     </div>
   );
 }
@@ -423,20 +478,27 @@ export function Modal({
         if (e.target === ref.current) onClose();
       }}
       className={cn(
-        "m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border border-line bg-surface p-0 text-ink shadow-xl",
-        "backdrop:bg-ink/40 backdrop:backdrop-blur-[2px]",
+        "m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto overscroll-contain bg-transparent p-0 text-ink",
+        // Default width unless the caller sets its own max-w-*.
+        !className?.includes("max-w-") && "max-w-md",
+        "backdrop:bg-black/65 backdrop:backdrop-blur-sm",
         className,
       )}
     >
       {open && (
-        <div>
-          <div className="px-5 pt-5">
-            <h2 className="text-lg font-semibold">{title}</h2>
-            {description && <p className="mt-1 text-sm text-muted">{description}</p>}
+        <motion.div
+          initial={{ opacity: 0, y: 18, scale: 0.97, filter: "blur(6px)" }}
+          animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
+          transition={{ type: "spring", stiffness: 380, damping: 32 }}
+          className="rounded-2xl border border-mist bg-surface shadow-[0_30px_80px_-24px_rgb(0_0_0/0.9),0_0_60px_-30px_rgb(255_62_154/0.5)]"
+        >
+          <div className="px-6 pt-6">
+            <h2 className="font-display text-3xl">{title}</h2>
+            {description && <p className="mt-2 text-sm text-muted">{description}</p>}
           </div>
-          {children && <div className="px-5 py-4">{children}</div>}
-          {footer && <div className="flex justify-end gap-2 border-t border-line px-5 py-3">{footer}</div>}
-        </div>
+          {children && <div className="px-6 py-5">{children}</div>}
+          {footer && <div className="flex justify-end gap-3 border-t border-mist px-6 py-4">{footer}</div>}
+        </motion.div>
       )}
     </dialog>
   );

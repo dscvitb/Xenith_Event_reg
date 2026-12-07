@@ -8,6 +8,7 @@
  *   toast.error(getErrorMessage(err));
  */
 import { useSyncExternalStore } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { cn } from "@/lib/utils";
 
 type ToastTone = "success" | "error" | "info" | "warning";
@@ -49,33 +50,13 @@ export const toast = {
   dismiss,
 };
 
-const toneClass: Record<ToastTone, string> = {
-  success: "border-l-success",
-  error: "border-l-danger",
-  info: "border-l-info",
-  warning: "border-l-warning",
+// Each tone is a small lit bulb; warning is an unlit, dashed one.
+const toneMark: Record<ToastTone, string> = {
+  success: "bg-success shadow-[0_0_8px_1px_rgb(99_242_196/0.6)]",
+  error: "bg-signal shadow-[0_0_8px_1px_rgb(255_107_90/0.6)]",
+  info: "bg-silver",
+  warning: "border border-dashed border-spot bg-transparent",
 };
-
-const toneIcon: Record<ToastTone, string> = {
-  success: "text-success",
-  error: "text-danger",
-  info: "text-info",
-  warning: "text-warning",
-};
-
-function Icon({ tone }: { tone: ToastTone }) {
-  const path =
-    tone === "success"
-      ? "M5 13l4 4L19 7"
-      : tone === "error"
-        ? "M6 6l12 12M18 6L6 18"
-        : "M12 8v5m0 3h.01";
-  return (
-    <svg viewBox="0 0 24 24" className={cn("mt-0.5 size-5 shrink-0", toneIcon[tone])} fill="none" aria-hidden>
-      <path d={path} stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
 
 export function Toaster() {
   const list = useSyncExternalStore(
@@ -92,32 +73,33 @@ export function Toaster() {
       aria-live="polite"
       className="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex flex-col items-center gap-2 px-4 sm:bottom-6 sm:right-6 sm:left-auto sm:items-end"
     >
-      {list.map((t) => (
-        <div
-          key={t.id}
-          role={t.tone === "error" ? "alert" : "status"}
-          className={cn(
-            "pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-lg border border-line border-l-4 bg-surface px-4 py-3 shadow-lg",
-            toneClass[t.tone],
-          )}
-        >
-          <Icon tone={t.tone} />
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold text-ink">{t.title}</p>
-            {t.description && <p className="mt-0.5 text-sm text-muted">{t.description}</p>}
-          </div>
-          <button
-            type="button"
-            onClick={() => dismiss(t.id)}
-            className="-mr-1 rounded p-1 text-muted hover:bg-canvas hover:text-ink"
-            aria-label="Dismiss"
+      <AnimatePresence initial={false}>
+        {list.map((t) => (
+          <motion.div
+            key={t.id}
+            layout
+            role={t.tone === "error" ? "alert" : "status"}
+            initial={{ opacity: 0, y: 24, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, x: 40, transition: { duration: 0.25 } }}
+            transition={{ type: "spring", stiffness: 420, damping: 32 }}
+            className="pointer-events-auto flex w-full max-w-sm items-start gap-3.5 rounded-2xl border border-mist bg-surface/95 px-4 py-3.5 text-ink shadow-[0_20px_50px_-18px_rgb(0_0_0/0.9)] backdrop-blur-md"
           >
-            <svg viewBox="0 0 24 24" className="size-4" fill="none" aria-hidden>
-              <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-            </svg>
-          </button>
-        </div>
-      ))}
+            <span aria-hidden className={cn("mt-1.5 size-2 shrink-0 rounded-full", toneMark[t.tone])} />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold">{t.title}</p>
+              {t.description && <p className="mt-0.5 text-sm text-muted">{t.description}</p>}
+            </div>
+            <button
+              type="button"
+              onClick={() => dismiss(t.id)}
+              className="caps -mr-1 px-1 py-0.5 text-[0.625rem] text-muted hover:text-ink"
+            >
+              Close
+            </button>
+          </motion.div>
+        ))}
+      </AnimatePresence>
     </div>
   );
 }
