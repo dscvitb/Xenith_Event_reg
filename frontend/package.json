@@ -9,7 +9,9 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "firebase": "^13.4.0",
     "html5-qrcode": "^2.3.8",
+    "motion": "^15.0.1",
     "next": "16.5.0",
     "qrcode": "^1.5.4",
     "react": "19.3.1",
