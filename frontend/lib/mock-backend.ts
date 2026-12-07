@@ -75,7 +75,7 @@ function seed(): MockDb {
         id: "evt_xenith2",
         name: "Xenith 2.0",
         description:
-          "DSC's flagship tech event: talks, hands-on workshops and a build sprint. Register, upload your payment screenshot and get your QR ticket.",
+          "A night of stand-up comedy presented by DSC, the Data Science Club of VIT Bhopal. Register, upload your payment screenshot and get your QR ticket.",
         date: "2027-01-23T10:00:00+05:30",
         venue: "Auditorium, AB-1",
         price: 199,
@@ -174,6 +174,9 @@ async function resetMock(): Promise<void> {
 if (typeof window !== "undefined") {
   (window as unknown as { __xenithResetMock: () => Promise<void> }).__xenithResetMock = resetMock;
 }
+
+/** Wipe all demo data (records and screenshots). Used by the admin demo tools. */
+export const resetMockData = resetMock;
 
 // ---------- Helpers ----------
 
@@ -547,6 +550,102 @@ route("DELETE", "/admin/volunteers/:id", ({ db, token, params }) => {
   user.role = "student";
   saveDb(db);
   return undefined;
+});
+
+// --- Demo tools (mock mode only; the real API has no such route) ---
+
+const SAMPLE_PEOPLE = [
+  "Aarav Mehta", "Diya Nair", "Kabir Singh", "Ananya Rao", "Vihaan Gupta", "Ishita Verma",
+  "Arjun Iyer", "Meera Joshi", "Reyansh Das", "Saanvi Kulkarni", "Aditya Bose", "Tara Menon",
+  "Rohan Pillai", "Nisha Reddy", "Dev Malhotra", "Kavya Shah", "Yash Chauhan", "Riya Banerjee",
+  "Krish Agarwal", "Pooja Sinha", "Neel Kapoor", "Zara Qureshi", "Om Tiwari", "Myra Fernandes",
+];
+const SAMPLE_BRANCHES = ["CSE", "CSE (AI & ML)", "CSE (Data Science)", "ECE", "CSE (Cyber Security)", "Mechanical"];
+const SAMPLE_REJECT_REASONS = [
+  "Screenshot doesn't show the transaction ID.",
+  "Amount paid is less than the entry fee.",
+  "Same screenshot was used for another registration.",
+];
+
+/** A fake "payment screenshot" so the review flow has something to show. */
+async function sampleScreenshot(name: string, amount: number, ref: string): Promise<Blob> {
+  const c = document.createElement("canvas");
+  c.width = 540;
+  c.height = 960;
+  const g = c.getContext("2d")!;
+  g.fillStyle = "#f4f6fb";
+  g.fillRect(0, 0, c.width, c.height);
+  g.fillStyle = "#1a7f4b";
+  g.beginPath();
+  g.arc(270, 230, 70, 0, Math.PI * 2);
+  g.fill();
+  g.strokeStyle = "#fff";
+  g.lineWidth = 14;
+  g.beginPath();
+  g.moveTo(235, 232);
+  g.lineTo(262, 258);
+  g.lineTo(310, 205);
+  g.stroke();
+  g.textAlign = "center";
+  g.fillStyle = "#111";
+  g.font = "600 30px system-ui, sans-serif";
+  g.fillText("Payment successful", 270, 360);
+  g.font = "700 64px system-ui, sans-serif";
+  g.fillText(`₹${amount}`, 270, 450);
+  g.font = "24px system-ui, sans-serif";
+  g.fillStyle = "#555";
+  g.fillText(`From ${name}`, 270, 510);
+  g.fillText("To dsc@upi", 270, 548);
+  g.fillText(`UPI ref ${ref}`, 270, 620);
+  g.fillStyle = "#c8321f";
+  g.font = "700 26px system-ui, sans-serif";
+  g.fillText("SAMPLE DATA · NOT A REAL PAYMENT", 270, 860);
+  return new Promise((resolve) => c.toBlob((b) => resolve(b ?? new Blob()), "image/png"));
+}
+
+route("POST", "/mock/sample-registrations", async ({ db, token, body }) => {
+  requireRole(currentUser(db, token), "admin");
+  const ev = activeEvent(db);
+  const count = Math.min(SAMPLE_PEOPLE.length, Math.max(1, Number(body.count ?? 24) || 24));
+  let added = 0;
+  for (let i = 0; i < count; i++) {
+    const name = SAMPLE_PEOPLE[i];
+    const email = `sample.${name.toLowerCase().replace(/[^a-z]+/g, ".")}@${config.collegeDomain}`;
+    if (db.users.some((u) => u.email === email)) continue;
+    const user: MockUser = { id: `u_${randomId(6)}`, email, name, role: "student", created_at: now() };
+    db.users.push(user);
+
+    // Spread over the last few days; a mix of every state the admin will meet.
+    const created = new Date(Date.now() - (count - i) * 3.7 * 3600_000).toISOString();
+    const status: RegistrationStatus = i % 5 === 3 ? "REJECTED" : i % 3 === 0 ? "PENDING" : i % 4 === 1 ? "PENDING" : "APPROVED";
+    const checkedIn = status === "APPROVED" && i % 4 === 2;
+    const ref = String(400000000000 + i * 7919387).slice(0, 12);
+    const key = `payments/${ev.id}/${user.id}/${randomId(8)}.png`;
+    await putBlob(key, await sampleScreenshot(name, i % 5 === 3 && i % 2 ? Math.max(0, ev.price - 100) : ev.price, ref));
+    db.uploads.push(key);
+    db.registrations.push({
+      id: `r_${randomId(6)}`,
+      user_id: user.id,
+      event_id: ev.id,
+      name,
+      email,
+      reg_number: `2${2 + (i % 4)}B${["CE", "AI", "DS", "EC"][i % 4]}1${String(1000 + i * 37).slice(-4)}`,
+      year: 4 - (i % 4),
+      branch: SAMPLE_BRANCHES[i % SAMPLE_BRANCHES.length],
+      phone: `9${String(812345670 + i * 104729).slice(0, 9)}`,
+      payment_s3_key: key,
+      status,
+      reject_reason: status === "REJECTED" ? SAMPLE_REJECT_REASONS[i % SAMPLE_REJECT_REASONS.length] : null,
+      qr_token: status === "APPROVED" ? randomId(24) : null,
+      checked_in: checkedIn,
+      checked_in_at: checkedIn ? now() : null,
+      created_at: created,
+      updated_at: created,
+    });
+    added++;
+  }
+  saveDb(db);
+  return { added };
 });
 
 // ---------- Entry points used by lib/api.ts ----------
