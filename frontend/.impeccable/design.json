@@ -1,0 +1,186 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-08T00:00:00Z",
+  "title": "Design System: Xenith 2.0",
+  "extensions": {
+    "colorMeta": {
+      "neon": { "role": "primary", "displayName": "Neon Tube", "canonical": "#ff3e9a", "tonalRamp": ["#2b1324", "#5a1640", "#8f1a5f", "#c8237c", "#ff3e9a", "#ff70b4", "#ffa8d2", "#ffe4f1"] },
+      "neon-hot": { "role": "primary", "displayName": "Neon Hot (hover)", "canonical": "#ff70b4", "tonalRamp": ["#2b1324", "#5a1640", "#8f1a5f", "#c8237c", "#ff3e9a", "#ff70b4", "#ffa8d2", "#ffe4f1"] },
+      "neon-core": { "role": "primary", "displayName": "Neon Core (white-hot centre)", "canonical": "#ffe4f1", "tonalRamp": ["#2b1324", "#5a1640", "#8f1a5f", "#c8237c", "#ff3e9a", "#ff70b4", "#ffa8d2", "#ffe4f1"] },
+      "primary": { "role": "primary", "displayName": "Neon Tube (primary role)", "canonical": "#ff3e9a", "tonalRamp": ["#2b1324", "#5a1640", "#8f1a5f", "#c8237c", "#ff3e9a", "#ff70b4", "#ffa8d2", "#ffe4f1"] },
+      "primary-hover": { "role": "primary", "displayName": "Neon Hot (primary-hover role)", "canonical": "#ff70b4", "tonalRamp": ["#2b1324", "#5a1640", "#8f1a5f", "#c8237c", "#ff3e9a", "#ff70b4", "#ffa8d2", "#ffe4f1"] },
+      "primary-light": { "role": "primary", "displayName": "Neon Wash (tinted dark)", "canonical": "#2b1324", "tonalRamp": ["#2b1324", "#5a1640", "#8f1a5f", "#c8237c", "#ff3e9a", "#ff70b4", "#ffa8d2", "#ffe4f1"] },
+      "accent": { "role": "primary", "displayName": "Neon Tube (accent role)", "canonical": "#ff3e9a", "tonalRamp": ["#2b1324", "#5a1640", "#8f1a5f", "#c8237c", "#ff3e9a", "#ff70b4", "#ffa8d2", "#ffe4f1"] },
+      "spot": { "role": "secondary", "displayName": "Spotlight Amber", "canonical": "#ffc46b", "tonalRamp": ["#2e1f0b", "#5a3c12", "#8a5c1a", "#c08427", "#ffc46b", "#ffd28e", "#ffe2b6", "#fff3e0"] },
+      "secondary": { "role": "secondary", "displayName": "Spotlight Amber (secondary role)", "canonical": "#ffc46b", "tonalRamp": ["#2e1f0b", "#5a3c12", "#8a5c1a", "#c08427", "#ffc46b", "#ffd28e", "#ffe2b6", "#fff3e0"] },
+      "warning": { "role": "secondary", "displayName": "Spotlight Amber (pending; always dashed)", "canonical": "#ffc46b", "tonalRamp": ["#2e1f0b", "#5a3c12", "#8a5c1a", "#c08427", "#ffc46b", "#ffd28e", "#ffe2b6", "#fff3e0"] },
+      "success": { "role": "tertiary", "displayName": "Approval Mint (always solid)", "canonical": "#63f2c4", "tonalRamp": ["#0a2b21", "#11503d", "#1a7c5e", "#2fb38a", "#63f2c4", "#8ff6d5", "#bff9e6", "#e8fdf6"] },
+      "signal": { "role": "tertiary", "displayName": "Signal Coral", "canonical": "#ff6b5a", "tonalRamp": ["#2e0f0b", "#5a1d15", "#8f2c20", "#c9412f", "#ff6b5a", "#ff9184", "#ffbdb5", "#ffe9e6"] },
+      "danger": { "role": "tertiary", "displayName": "Signal Coral (danger; rejected is struck through)", "canonical": "#ff6b5a", "tonalRamp": ["#2e0f0b", "#5a1d15", "#8f2c20", "#c9412f", "#ff6b5a", "#ff9184", "#ffbdb5", "#ffe9e6"] },
+      "paper": { "role": "neutral", "displayName": "Night (page ground; dark despite the name)", "canonical": "#0f0a12", "tonalRamp": ["#0f0a12", "#170f1c", "#211729", "#35273f", "#6f5f76", "#a796ab", "#ddd0d6", "#f7efe4"] },
+      "canvas": { "role": "neutral", "displayName": "Night (canvas role)", "canonical": "#0f0a12", "tonalRamp": ["#0f0a12", "#170f1c", "#211729", "#35273f", "#6f5f76", "#a796ab", "#ddd0d6", "#f7efe4"] },
+      "surface": { "role": "neutral", "displayName": "Booth", "canonical": "#170f1c", "tonalRamp": ["#0f0a12", "#170f1c", "#211729", "#35273f", "#6f5f76", "#a796ab", "#ddd0d6", "#f7efe4"] },
+      "fog": { "role": "neutral", "displayName": "Raised", "canonical": "#211729", "tonalRamp": ["#0f0a12", "#170f1c", "#211729", "#35273f", "#6f5f76", "#a796ab", "#ddd0d6", "#f7efe4"] },
+      "mist": { "role": "neutral", "displayName": "Rule Plum", "canonical": "#35273f", "tonalRamp": ["#0f0a12", "#170f1c", "#211729", "#35273f", "#6f5f76", "#a796ab", "#ddd0d6", "#f7efe4"] },
+      "line": { "role": "neutral", "displayName": "Rule Plum (line role)", "canonical": "#35273f", "tonalRamp": ["#0f0a12", "#170f1c", "#211729", "#35273f", "#6f5f76", "#a796ab", "#ddd0d6", "#f7efe4"] },
+      "brick": { "role": "neutral", "displayName": "Mortar (brick-wall only)", "canonical": "#2a1a26", "tonalRamp": ["#120a10", "#1e121b", "#2a1a26", "#432c3d", "#5f4457", "#846a7c", "#b29fac", "#e6dce2"] },
+      "ink": { "role": "neutral", "displayName": "House Light (text; light despite the name)", "canonical": "#f7efe4", "tonalRamp": ["#0f0a12", "#170f1c", "#211729", "#35273f", "#6f5f76", "#a796ab", "#ddd0d6", "#f7efe4"] },
+      "ink-soft": { "role": "neutral", "displayName": "Soft House Light", "canonical": "#ddd0d6", "tonalRamp": ["#0f0a12", "#170f1c", "#211729", "#35273f", "#6f5f76", "#a796ab", "#ddd0d6", "#f7efe4"] },
+      "silver": { "role": "neutral", "displayName": "Silver", "canonical": "#cbbfd0", "tonalRamp": ["#0f0a12", "#170f1c", "#211729", "#35273f", "#6f5f76", "#a796ab", "#cbbfd0", "#f7efe4"] },
+      "info": { "role": "neutral", "displayName": "Silver (info role)", "canonical": "#cbbfd0", "tonalRamp": ["#0f0a12", "#170f1c", "#211729", "#35273f", "#6f5f76", "#a796ab", "#cbbfd0", "#f7efe4"] },
+      "muted": { "role": "neutral", "displayName": "Muted (small text, AA on all grounds)", "canonical": "#a796ab", "tonalRamp": ["#0f0a12", "#170f1c", "#211729", "#35273f", "#6f5f76", "#a796ab", "#ddd0d6", "#f7efe4"] },
+      "rain": { "role": "neutral", "displayName": "Rain (decorative and large only)", "canonical": "#6f5f76", "tonalRamp": ["#0f0a12", "#170f1c", "#211729", "#35273f", "#6f5f76", "#a796ab", "#ddd0d6", "#f7efe4"] }
+    },
+    "typographyMeta": {
+      "neon": { "displayName": "Neon", "purpose": "Tube lettering via the `neon` utility (Big Shoulders 300, white-hot core, pink bloom). One lit word per section; hero and logo through NeonSign." },
+      "display": { "displayName": "Display", "purpose": "Marquee caps via `font-display` (Big Shoulders 800, uppercase, 0.88). Section heads, closing statements, marquee readouts (tabular)." },
+      "headline": { "displayName": "Headline", "purpose": "Page titles through PageHeader." },
+      "title": { "displayName": "Title", "purpose": "Modal titles, empty-state titles, ticket values." },
+      "body": { "displayName": "Body", "purpose": "Bricolage Grotesque running copy in ink-soft; measure about 36rem." },
+      "label": { "displayName": "Label (caps)", "purpose": "`caps` utility: buttons, badges, field labels, nav, card headers, data labels; 0.625-0.8125rem tracked 0.14em." },
+      "data": { "displayName": "Data (mono)", "purpose": "Geist Mono (`font-mono`) with tabular numerals for IDs, UPI refs and emails in tables. Loaded; not yet used on shipped surfaces." }
+    },
+    "shadows": [
+      { "name": "tube-glow", "value": "0 8px 24px -10px rgb(255 62 154 / 0.7)", "purpose": "Primary button at rest; hover adds 0 0 0 1px rgb(255 112 180 / 0.6), 0 10px 34px -6px rgb(255 62 154 / 0.75)." },
+      { "name": "glow-pink", "value": "0 0 0 1px rgb(255 62 154 / 0.9), 0 6px 18px -4px rgb(255 62 154 / 0.55), 0 14px 40px -12px rgb(255 62 154 / 0.45)", "purpose": "Utility for a fully lit pink outline." },
+      { "name": "lit-dot", "value": "0 0 8px 1px <dot colour at 0.6>", "purpose": "Status marks, toast tone dots, registration dot, lit bulbs." },
+      { "name": "float", "value": "0 20px 50px -18px rgb(0 0 0 / 0.9)", "purpose": "Toast, phone menu sheet, marquee board." },
+      { "name": "modal", "value": "0 30px 80px -24px rgb(0 0 0 / 0.9), 0 0 60px -30px rgb(255 62 154 / 0.5)", "purpose": "Dialog over a 65% black blurred backdrop." },
+      { "name": "neon-text", "value": "0 0 0.02em #fff, 0 0 0.06em #ff70b4, 0 0 0.14em #ff3e9a, 0 0 0.34em rgb(255 62 154 / 0.55), 0 0 0.7em rgb(255 62 154 / 0.3)", "purpose": "text-shadow of the `neon` utility." }
+    ],
+    "motion": [
+      { "name": "library", "value": "motion/react under <MotionConfig reducedMotion=\"user\" transition={{ ease: [0.16,1,0.3,1], duration: 0.6 }}>", "purpose": "All component motion; reduced motion skips transforms and keeps fades." },
+      { "name": "ease-out-expo", "value": "cubic-bezier(0.16, 1, 0.3, 1)", "purpose": "Default easing (token --ease-out-expo)." },
+      { "name": "neon-power-on", "value": "opacity keyframes [0,.9,.1,.1,1,.35,1,.75,1] at [0,.06,.12,.3,.36,.48,.55,.8,1], 1.2-1.5s linear, then `buzz` (7s loop)", "purpose": "NeonSign: the authored moment. Unlit glass stays beneath." },
+      { "name": "spotlight-drift", "value": "spring stiffness 60, damping 20, mass 0.9; blend 45-55% toward pointer", "purpose": "Spotlight on fine pointers only." },
+      { "name": "bulb-chase", "value": "background/box-shadow 400ms ease-out-expo, 35ms stagger per bulb, on first in-view", "purpose": "Marquee bulbs." },
+      { "name": "scroll-tube", "value": "useScroll -> useSpring(stiffness 120, damping 30) -> scaleY", "purpose": "Neon tube down the running order; step rings light as it passes." },
+      { "name": "ticket-tilt", "value": "rotateX/Y springs stiffness 150, damping 18; max 12deg/16deg; mouse only", "purpose": "Ticket stub." },
+      { "name": "nav-tube", "value": "layoutId nav-tube, spring stiffness 420, damping 34", "purpose": "Active nav underline slides between links." },
+      { "name": "menu-wipe", "value": "AnimatePresence clipPath inset 100% -> 0, 450ms; items stagger 50ms", "purpose": "Phone menu sheet." },
+      { "name": "toast-spring", "value": "spring stiffness 420, damping 32; exit x +40, 250ms; layout", "purpose": "Toasts." },
+      { "name": "modal-spring", "value": "spring stiffness 380, damping 32 from y 18, scale 0.97, blur 6px", "purpose": "Modal panel." },
+      { "name": "reveal", "value": "opacity 0.35 -> 1, y 22 -> 0, blur 3px -> 0, 0.8s ease-out-expo, once", "purpose": "Scroll-in for content blocks." },
+      { "name": "control", "value": "background-color, color, border-color, box-shadow, transform 300ms ease-out-expo; active scale 0.97", "purpose": "Buttons and fields." },
+      { "name": "reduced-motion-css", "value": "all CSS animation and transition durations 1ms", "purpose": "Global prefers-reduced-motion override in globals.css." }
+    ],
+    "breakpoints": [
+      { "name": "sm", "value": "640px" },
+      { "name": "md", "value": "768px" },
+      { "name": "lg", "value": "1024px" },
+      { "name": "xl", "value": "1280px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The lit tube: neon pill, night text, pink glow, arrow that nudges forward. One per view.",
+      "html": "<button class=\"ds-btn ds-btn-primary\">Register now <svg viewBox=\"0 0 20 12\" width=\"20\" height=\"12\" fill=\"none\" aria-hidden=\"true\"><path d=\"M0 6h18M13 1l5 5-5 5\" stroke=\"currentColor\" stroke-width=\"1.5\"/></svg></button>",
+      "css": ".ds-btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; height: 56px; padding: 0 32px; border: 0; border-radius: 9999px; font-family: var(--font-bricolage), system-ui, sans-serif; font-size: 0.8125rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; cursor: pointer; transition: background-color 300ms cubic-bezier(0.16,1,0.3,1), box-shadow 300ms cubic-bezier(0.16,1,0.3,1), transform 300ms; } .ds-btn svg { transition: transform 300ms; } .ds-btn:hover svg { transform: translateX(4px); } .ds-btn:active { transform: scale(0.97); } .ds-btn:focus-visible { outline: 2px solid var(--color-spot, #ffc46b); outline-offset: 3px; } .ds-btn-primary { background: var(--color-neon, #ff3e9a); color: var(--color-paper, #0f0a12); box-shadow: 0 8px 24px -10px rgb(255 62 154 / 0.7); } .ds-btn-primary:hover { background: var(--color-neon-hot, #ff70b4); box-shadow: 0 0 0 1px rgb(255 112 180 / 0.6), 0 10px 34px -6px rgb(255 62 154 / 0.75); }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "An unlit tube: house-light outline that warms to neon on hover.",
+      "html": "<button class=\"ds-btn2\">How it works</button>",
+      "css": ".ds-btn2 { display: inline-flex; align-items: center; height: 44px; padding: 0 24px; background: transparent; color: var(--color-ink, #f7efe4); border: 1px solid rgb(247 239 228 / 0.3); border-radius: 9999px; font-family: var(--font-bricolage), system-ui, sans-serif; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; cursor: pointer; transition: border-color 300ms, color 300ms, box-shadow 300ms; } .ds-btn2:hover { border-color: var(--color-neon, #ff3e9a); color: var(--color-neon-core, #ffe4f1); box-shadow: 0 0 22px -6px rgb(255 62 154 / 0.7); } .ds-btn2:focus-visible { outline: 2px solid var(--color-spot, #ffc46b); outline-offset: 3px; }"
+    },
+    {
+      "name": "Approve / Reject Buttons",
+      "kind": "button",
+      "refersTo": "button-success",
+      "description": "Solid mint and coral pills for admin decisions; reject goes behind a Modal.",
+      "html": "<div class=\"ds-pair\"><button class=\"ds-b ds-ok\">Approve</button><button class=\"ds-b ds-no\">Reject</button></div>",
+      "css": ".ds-pair { display: flex; gap: 12px; } .ds-b { height: 36px; padding: 0 16px; border: 0; border-radius: 9999px; color: var(--color-paper, #0f0a12); font-family: var(--font-bricolage), system-ui, sans-serif; font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; cursor: pointer; transition: background-color 300ms, box-shadow 300ms; } .ds-ok { background: var(--color-success, #63f2c4); } .ds-ok:hover { background: color-mix(in oklab, var(--color-success, #63f2c4), white 20%); box-shadow: 0 10px 30px -10px rgb(99 242 196 / 0.6); } .ds-no { background: var(--color-signal, #ff6b5a); } .ds-no:hover { background: color-mix(in oklab, var(--color-signal, #ff6b5a), white 18%); box-shadow: 0 10px 30px -10px rgb(255 107 90 / 0.7); } .ds-b:focus-visible { outline: 2px solid var(--color-spot, #ffc46b); outline-offset: 3px; }"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Caps label over a booth field; neon border and halo on focus, coral when invalid.",
+      "html": "<label class=\"ds-field\"><span class=\"ds-label\">College email</span><input class=\"ds-input\" placeholder=\"yourname@vitbhopal.ac.in\"></label>",
+      "css": ".ds-field { display: block; max-width: 24rem; } .ds-label { display: block; margin-bottom: 8px; font-family: var(--font-bricolage), system-ui, sans-serif; font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--color-ink-soft, #ddd0d6); } .ds-input { display: block; width: 100%; height: 48px; padding: 0 16px; background: var(--color-surface, #170f1c); color: var(--color-ink, #f7efe4); border: 1px solid var(--color-mist, #35273f); border-radius: 12px; font-family: var(--font-bricolage), system-ui, sans-serif; font-size: 0.9375rem; caret-color: var(--color-neon, #ff3e9a); transition: border-color 300ms, box-shadow 300ms; } .ds-input::placeholder { color: var(--color-muted, #a796ab); } .ds-input:hover { border-color: var(--color-rain, #6f5f76); } .ds-input:focus { outline: none; border-color: var(--color-neon, #ff3e9a); box-shadow: 0 0 0 3px rgb(255 62 154 / 0.22); } .ds-input[aria-invalid=true] { border-color: var(--color-signal, #ff6b5a); }"
+    },
+    {
+      "name": "Status Badges",
+      "kind": "chip",
+      "refersTo": "badge-approved",
+      "description": "Status by form: solid mint approved, dashed amber pending, struck-through coral rejected.",
+      "html": "<div class=\"ds-badges\"><span class=\"ds-badge ds-ok\">Approved</span><span class=\"ds-badge ds-wait\">Pending</span><span class=\"ds-badge ds-no\"><s>Rejected</s></span></div>",
+      "css": ".ds-badges { display: flex; gap: 8px; } .ds-badge { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border: 1.5px solid; border-radius: 9999px; font-family: var(--font-bricolage), system-ui, sans-serif; font-size: 0.625rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; line-height: 1; } .ds-ok { background: var(--color-success, #63f2c4); border-color: var(--color-success, #63f2c4); color: var(--color-paper, #0f0a12); } .ds-wait { border-style: dashed; border-color: var(--color-spot, #ffc46b); color: var(--color-spot, #ffc46b); } .ds-no { border-color: var(--color-signal, #ff6b5a); color: var(--color-signal, #ff6b5a); } .ds-no s { text-decoration-thickness: 1.5px; }"
+    },
+    {
+      "name": "Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "A booth: dark surface, plum hairline, 16px radius, caps header over a rule, tabular detail rows.",
+      "html": "<div class=\"ds-card\"><div class=\"ds-card-h\"><h2>Your registration</h2><p>Submitted 2 Dec</p></div><dl class=\"ds-card-b\"><div class=\"ds-row\"><dt>Entry</dt><dd>₹199</dd></div><div class=\"ds-row\"><dt>Ref</dt><dd>XN-0412</dd></div></dl></div>",
+      "css": ".ds-card { max-width: 24rem; background: var(--color-surface, #170f1c); color: var(--color-ink, #f7efe4); border: 1px solid var(--color-mist, #35273f); border-radius: 16px; font-family: var(--font-bricolage), system-ui, sans-serif; } .ds-card-h { padding: 16px 20px; border-bottom: 1px solid var(--color-mist, #35273f); } .ds-card-h h2 { margin: 0; font-size: 0.8125rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; } .ds-card-h p { margin: 4px 0 0; font-size: 0.875rem; color: var(--color-muted, #a796ab); } .ds-card-b { margin: 0; padding: 8px 20px; } .ds-row { display: flex; justify-content: space-between; align-items: baseline; padding: 12px 0; border-bottom: 1px solid var(--color-mist, #35273f); font-size: 0.875rem; } .ds-row:last-child { border-bottom: 0; } .ds-row dt { font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--color-muted, #a796ab); } .ds-row dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }"
+    },
+    {
+      "name": "Navigation Bar",
+      "kind": "nav",
+      "refersTo": "nav",
+      "description": "Sticky night bar: neon wordmark with amber 2.0, caps links, a glowing neon underline under the active link.",
+      "html": "<nav class=\"ds-nav\"><a class=\"ds-logo\" href=\"#\"><span class=\"ds-tube\">Xenith</span><span class=\"ds-v\">2.0</span></a><ul><li><a class=\"on\" href=\"#\">The show</a></li><li><a href=\"#\">My ticket</a></li></ul><a class=\"ds-in\" href=\"#\">Sign in</a></nav>",
+      "css": ".ds-nav { display: flex; align-items: center; gap: 24px; height: 64px; padding: 0 24px; background: rgb(15 10 18 / 0.8); border-bottom: 1px solid rgb(53 39 63 / 0.7); font-family: var(--font-bricolage), system-ui, sans-serif; } .ds-logo { display: inline-flex; align-items: baseline; gap: 6px; text-decoration: none; } .ds-tube { font-family: var(--font-shoulders), system-ui, sans-serif; font-weight: 300; font-size: 1.875rem; line-height: 0.86; text-transform: uppercase; color: var(--color-neon-core, #ffe4f1); text-shadow: 0 0 0.02em #fff, 0 0 0.06em #ff70b4, 0 0 0.14em #ff3e9a, 0 0 0.34em rgb(255 62 154 / 0.55), 0 0 0.7em rgb(255 62 154 / 0.3); } .ds-v { font-family: var(--font-shoulders), system-ui, sans-serif; font-weight: 800; font-size: 1.125rem; color: var(--color-spot, #ffc46b); } .ds-nav ul { display: flex; gap: 4px; margin: 0 0 0 auto; padding: 0; list-style: none; } .ds-nav ul a { position: relative; display: block; padding: 8px 12px; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--color-muted, #a796ab); text-decoration: none; transition: color 200ms; } .ds-nav ul a:hover, .ds-nav ul a.on { color: var(--color-ink, #f7efe4); } .ds-nav ul a.on::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 2px; border-radius: 9999px; background: var(--color-neon, #ff3e9a); box-shadow: 0 0 10px 1px rgb(255 62 154 / 0.8); } .ds-in { display: inline-flex; align-items: center; height: 40px; padding: 0 20px; border: 1px solid rgb(255 62 154 / 0.7); border-radius: 9999px; color: var(--color-ink, #f7efe4); font-size: 0.75rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; text-decoration: none; transition: background-color 300ms, color 300ms, box-shadow 300ms; } .ds-in:hover { background: var(--color-neon, #ff3e9a); color: var(--color-paper, #0f0a12); box-shadow: 0 0 24px -2px rgb(255 62 154 / 0.7); } .ds-nav a:focus-visible { outline: 2px solid var(--color-spot, #ffc46b); outline-offset: 3px; }"
+    },
+    {
+      "name": "Toast",
+      "kind": "custom",
+      "refersTo": "toast",
+      "description": "Booth slab with a lit tone dot (dashed amber for warning), caps Close.",
+      "html": "<div class=\"ds-toast\"><span class=\"ds-dot\"></span><div><p class=\"ds-t\">Registration approved</p><p class=\"ds-d\">Your QR ticket is ready.</p></div><button class=\"ds-x\">Close</button></div>",
+      "css": ".ds-toast { display: flex; align-items: flex-start; gap: 14px; max-width: 24rem; padding: 14px 16px; background: rgb(23 15 28 / 0.95); color: var(--color-ink, #f7efe4); border: 1px solid var(--color-mist, #35273f); border-radius: 16px; box-shadow: 0 20px 50px -18px rgb(0 0 0 / 0.9); font-family: var(--font-bricolage), system-ui, sans-serif; } .ds-dot { flex: none; width: 8px; height: 8px; margin-top: 6px; border-radius: 9999px; background: var(--color-success, #63f2c4); box-shadow: 0 0 8px 1px rgb(99 242 196 / 0.6); } .ds-toast > div { flex: 1; } .ds-t { margin: 0; font-size: 0.875rem; font-weight: 600; } .ds-d { margin: 2px 0 0; font-size: 0.875rem; color: var(--color-muted, #a796ab); } .ds-x { background: none; border: 0; padding: 2px 4px; font: inherit; font-size: 0.625rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--color-muted, #a796ab); cursor: pointer; } .ds-x:hover { color: var(--color-ink, #f7efe4); } .ds-x:focus-visible { outline: 2px solid var(--color-spot, #ffc46b); outline-offset: 2px; }"
+    },
+    {
+      "name": "Neon Sign",
+      "kind": "custom",
+      "refersTo": "neon",
+      "description": "Signature: tube lettering that powers on (stutter, catch, hold) over always-visible unlit glass, then buzzes now and then.",
+      "html": "<span class=\"ds-sign\"><span class=\"ds-glass\">Xenith</span><span class=\"ds-lit\" aria-hidden=\"true\">Xenith</span></span>",
+      "css": ".ds-sign { position: relative; display: inline-block; font-family: var(--font-shoulders), system-ui, sans-serif; font-weight: 300; font-size: 6rem; line-height: 0.86; text-transform: uppercase; } .ds-glass { display: block; color: rgb(255 62 154 / 0.16); } .ds-lit { position: absolute; inset: 0; color: var(--color-neon-core, #ffe4f1); text-shadow: 0 0 0.02em #fff, 0 0 0.06em #ff70b4, 0 0 0.14em #ff3e9a, 0 0 0.34em rgb(255 62 154 / 0.55), 0 0 0.7em rgb(255 62 154 / 0.3); animation: ds-power 1.5s linear 0.25s both, ds-buzz 7s linear 1.75s infinite; } @keyframes ds-power { 0% { opacity: 0; } 6% { opacity: .9; } 12% { opacity: .1; } 30% { opacity: .1; } 36% { opacity: 1; } 48% { opacity: .35; } 55% { opacity: 1; } 80% { opacity: .75; } 100% { opacity: 1; } } @keyframes ds-buzz { 0%, 92%, 94%, 100% { opacity: 1; } 93% { opacity: .55; } 96% { opacity: .8; } } @media (prefers-reduced-motion: reduce) { .ds-lit { animation: none; } }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Neon Late Show",
+    "overview": "A comedy club after dark. The page is a plum-black room with a brick back wall, one warm spotlight on a mic stand, and a pink neon sign that is the only thing that truly glows. Everything else is lit by house light: warm off-white text on dark booths.\n\nPink neon is the one lit action colour. Spotlight amber does highlights and \"waiting\". Mint, amber and coral mark ticket status, and each status also has its own form (solid, dashed, struck through), so it reads without colour. Controls are pill-shaped like tubes. The display voice is condensed marquee caps; thin weights of the same family become neon tube lettering.\n\nThe persuasive surfaces (home, sign-in) are the full club: brick wall, spotlight, mic, sign. The operational surfaces (register, dashboard, admin, scanner) use the same room, the kit's dark booths and the same pill controls, without the stagecraft.\n\nRead this first if you are building a page: the token names `paper` and `ink` were kept from the earlier world so existing class names keep compiling, but they have flipped meaning. `paper` (`bg-paper`) is now the dark night ground and `ink` (`text-ink`) is the light house-light text. `bg-ink text-paper` now produces a light slab with dark text. Use it only on purpose, as the ticket stub does.",
+    "keyCharacteristics": [
+      "Plum-black room, brick back wall with grain, a warm spotlight that falls off into dark at the edges.",
+      "One lit colour: pink neon for the primary action, the active nav tube and focused fields.",
+      "Spotlight amber for highlights (the price, \"2.0\", focus rings) and for anything waiting on someone.",
+      "Status by form and colour: solid mint = approved, dashed amber = pending, struck-through coral = rejected.",
+      "Pill buttons and badges; softly rounded booths (cards 16px, fields 12px).",
+      "Motion through `motion/react` under `MotionConfig reducedMotion=\"user\"`; the authored moment is the neon sign powering on."
+    ],
+    "rules": [
+      { "name": "The One Tube Rule", "body": "Pink neon is the one lit action colour. One primary (neon) button per view; other actions are secondary (outline) or ghost. Neon never marks a status.", "section": "colors" },
+      { "name": "The Form Over Colour Rule", "body": "Approved is a solid mint fill, pending a dashed amber outline, rejected a coral outline with the word struck through. Use `StatusBadge`, `CheckedInBadge`, or the same three forms. Never tell states apart by colour alone.", "section": "colors" },
+      { "name": "The Flipped Names Rule", "body": "`paper` is dark, `ink` is light. Use tokens through Tailwind classes (`bg-paper`, `bg-surface`, `text-ink`, `text-muted`, `border-mist`, `bg-neon`, `text-spot`), never raw hex.", "section": "colors" },
+      { "name": "The Tabular Readout Rule", "body": "Dates, times, prices, counts and detail values use `tabular`. Big readouts use the display face, raw codes use mono.", "section": "typography" },
+      { "name": "The One Lit Word Rule", "body": "Neon lettering is a sign, not a style. Use it for one word or short phrase per section, and let the rest of the heading stay in display caps.", "section": "typography" },
+      { "name": "The Only Glow Rule", "body": "Glow means \"lit\": the primary action, the active tube, an approved or errored dot. Cards, inputs at rest and text blocks do not glow.", "section": "elevation" }
+    ],
+    "dos": [
+      "**Do** remember `bg-paper` is dark and `text-ink` is light. Build on `bg-paper`/`bg-surface` with `text-ink`/`text-ink-soft`/`text-muted`.",
+      "**Do** keep to one neon (primary) button per view, and make the others secondary or ghost.",
+      "**Do** show status by form: solid mint approved, dashed amber pending, struck-through coral rejected.",
+      "**Do** use `muted` for small secondary text, and keep `rain` for large or decorative text.",
+      "**Do** use pills for buttons and badges, 16px booths for cards, 12px for fields and alerts.",
+      "**Do** animate with `motion/react` and let `MotionConfig reducedMotion=\"user\"` handle reduced motion. Keep easing on `cubic-bezier(0.16, 1, 0.3, 1)` or a damped spring.",
+      "**Do** keep the DSC and VIT Bhopal logos as supplied: DSC on its white tile at 48px or less, VIT in the white lockup."
+    ],
+    "donts": [
+      "**Don't** use `bg-ink text-paper` as a \"dark button\". In this world it is a light slab.",
+      "**Don't** use neon for status, decoration or body text. It means \"the action\" or \"lit\".",
+      "**Don't** put a QR code on the dark ground or tint it. Use black on a white tile.",
+      "**Don't** use neon lettering, `buzz` flicker or the spotlight on operational screens (scanner, admin tables, forms).",
+      "**Don't** add glow to cards, inputs at rest or paragraphs.",
+      "**Don't** use raw hex in page code. Use the tokens.",
+      "**Don't** recolour, redraw or neon-ify the presenter logos."
+    ]
+  }
+}

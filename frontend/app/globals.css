@@ -1,26 +1,182 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/*
+ * Xenith 2.0 — "Neon Late Show".
+ * A comedy club after dark: a plum-black room, a brick back wall, one warm
+ * spotlight, and a pink neon sign that is the only thing that truly glows.
+ *
+ * Token names are shared with every page (paper = the ground, ink = the text),
+ * so pages built on the old names keep working. Use tokens, not raw hex.
+ */
+@theme {
+  /* The room */
+  --color-paper: #0f0a12; /* night: page ground */
+  --color-surface: #170f1c; /* booth: cards, inputs */
+  --color-fog: #211729; /* raised: hover, skeleton */
+  --color-mist: #35273f; /* rules and borders */
+  --color-brick: #2a1a26; /* back-wall mortar shade */
+
+  /* House light (text) */
+  --color-ink: #f7efe4;
+  --color-ink-soft: #ddd0d6;
+  --color-silver: #cbbfd0;
+  /* muted passes 4.5:1 on night, booth and raised; rain is decorative only */
+  --color-muted: #a796ab;
+  --color-rain: #6f5f76;
+
+  /* The sign and the light */
+  --color-neon: #ff3e9a; /* the tube: primary action, active state */
+  --color-neon-hot: #ff70b4; /* hover on the tube */
+  --color-neon-core: #ffe4f1; /* white-hot centre of lit lettering */
+  --color-spot: #ffc46b; /* warm spotlight amber: highlights, waiting */
+  --color-signal: #ff6b5a;
+
+  /* Roles (kept from the build plan so pages can use them) */
+  --color-primary: #ff3e9a;
+  --color-primary-hover: #ff70b4;
+  --color-primary-light: #2b1324;
+  --color-secondary: #ffc46b;
+  --color-accent: #ff3e9a;
+  --color-canvas: #0f0a12;
+  --color-line: #35273f;
+
+  /* Status: states also differ by form (solid / dashed / struck), never colour alone */
+  --color-success: #63f2c4;
+  --color-warning: #ffc46b;
+  --color-danger: #ff6b5a;
+  --color-info: #cbbfd0;
+
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
+  --font-sans: var(--font-bricolage);
+  --font-display: var(--font-shoulders);
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
+@layer base {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    --background: var(--color-paper);
+    --foreground: var(--color-ink);
+    color-scheme: dark;
+  }
+
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans), system-ui, sans-serif;
+  }
+
+  /* Browser surfaces carry the room too */
+  ::selection {
+    background: var(--color-neon);
+    color: var(--color-paper);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-spot);
+    outline-offset: 3px;
+  }
+
+  html {
+    scrollbar-color: var(--color-mist) var(--color-paper);
+    caret-color: var(--color-neon);
+  }
+
+  a {
+    text-underline-offset: 0.22em;
+    text-decoration-thickness: 1px;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+/* Marquee caps: tall, condensed, bold signage */
+@utility font-display {
+  font-family: var(--font-display), system-ui, sans-serif;
+  font-weight: 800;
+  font-variation-settings: "opsz" 72;
+  letter-spacing: 0.005em;
+  line-height: 0.88;
+  text-transform: uppercase;
+}
+
+/* Neon tube lettering: thin monoline letters, white-hot core, pink bloom */
+@utility neon {
+  font-family: var(--font-display), system-ui, sans-serif;
+  font-weight: 300;
+  font-variation-settings: "opsz" 72;
+  text-transform: uppercase;
+  line-height: 0.86;
+  color: var(--color-neon-core);
+  text-shadow:
+    0 0 0.02em #fff,
+    0 0 0.06em var(--color-neon-hot),
+    0 0 0.14em var(--color-neon),
+    0 0 0.34em rgb(255 62 154 / 0.55),
+    0 0 0.7em rgb(255 62 154 / 0.3);
+}
+
+
+@utility glow-pink {
+  box-shadow:
+    0 0 0 1px rgb(255 62 154 / 0.9),
+    0 6px 18px -4px rgb(255 62 154 / 0.55),
+    0 14px 40px -12px rgb(255 62 154 / 0.45);
+}
+
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tracked caps for labels and controls */
+@utility caps {
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-weight: 600;
+}
+
+/* The club's back wall: staggered brick courses under a little grain */
+@utility brick-wall {
+  background-color: var(--color-paper);
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 .9 0 0 0 0 .95 0 0 0 .05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='56'%3E%3Cg fill='none' stroke='%23000' stroke-opacity='.55' stroke-width='2'%3E%3Cpath d='M0 1h120M0 29h120M60 1v28M0 29v27M120 29v27'/%3E%3C/g%3E%3Cg fill='%23fff' fill-opacity='.018'%3E%3Crect x='2' y='3' width='56' height='24'/%3E%3Crect x='62' y='3' width='56' height='24'/%3E%3Crect x='-28' y='31' width='56' height='24'/%3E%3Crect x='32' y='31' width='56' height='24'/%3E%3Crect x='92' y='31' width='56' height='24'/%3E%3C/g%3E%3C/svg%3E"),
+    linear-gradient(var(--color-brick), var(--color-brick));
+  background-size: 240px 240px, 120px 56px, 100% 100%;
+}
+
+/* Marquee bulbs around a box; lit by .is-lit on the same element */
+@utility bulb {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: rgb(255 196 107 / 0.16);
+  transition: background-color 400ms var(--ease-out-expo), box-shadow 400ms var(--ease-out-expo);
+  &.is-lit {
+    background: var(--color-spot);
+    box-shadow: 0 0 6px 1px rgb(255 196 107 / 0.7);
+  }
+}
+
+@keyframes neon-buzz {
+  0%, 100% { opacity: 1; }
+  92% { opacity: 1; }
+  93% { opacity: 0.55; }
+  94% { opacity: 1; }
+  96% { opacity: 0.8; }
+}
+
+/* A tube that occasionally stutters, long after the sign has warmed up */
+@utility buzz {
+  animation: neon-buzz 7s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
 }
