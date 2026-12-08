@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { motion } from "motion/react";
 import { api } from "@/lib/api";
 import { useApi } from "@/hooks/useApi";
 import { getErrorMessage } from "@/lib/errors";

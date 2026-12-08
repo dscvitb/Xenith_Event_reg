@@ -43,12 +43,13 @@ import {
   formatPrice,
   normalizePhone,
   normalizeRegNumber,
+  stayLabel,
   validateName,
   validatePhone,
   validateRegNumber,
   validateScreenshot,
 } from "@/lib/utils";
-import type { Event, Registration } from "@/types";
+import type { Event, Registration, StayType } from "@/types";
 
 type Errors = Record<string, string>;
 // Order matches the visual order of the fields (used for focus-on-first-error).
@@ -61,13 +62,7 @@ const FIELD_KEYS = [
   "payment_s3_key",
 ];
 
-const STAY_TYPES = [
-  { value: "HOSTELLER", label: "Hosteller" },
-  { value: "DAY_SCHOLAR", label: "Day Scholar" },
-] as const;
-
-const ORIGINAL_PRICE = 799;
-const OFFER_PRICE = 499;
+const STAY_TYPES = (["HOSTELLER", "DAY_SCHOLAR"] as const).map((value) => ({ value, label: stayLabel(value) }));
 
 /** UPI transaction IDs are alphanumeric; keep it lenient but non-empty. */
 function validateTransactionId(v: string): string | null {
@@ -148,17 +143,13 @@ function RegisterForm({ event, previous }: { event: Event; previous: Registratio
   const { user } = useAuth();
   const { setRegistration } = useRegistration();
 
-  const prevStayType = (previous as (Registration & { stay_type?: string }) | null)?.stay_type ?? "";
-  const prevTxnId =
-    (previous as (Registration & { transaction_id?: string }) | null)?.transaction_id ?? "";
-
   const [step, setStep] = useState<Step>(1);
   const [form, setForm] = useState({
     name: previous?.name ?? user?.name ?? "",
     reg_number: previous?.reg_number ?? "",
-    stay_type: prevStayType,
+    stay_type: (previous?.stay_type ?? "") as StayType,
     phone: previous?.phone ?? "",
-    transaction_id: prevTxnId,
+    transaction_id: previous?.transaction_id ?? "",
   });
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -266,7 +257,7 @@ function RegisterForm({ event, previous }: { event: Event; previous: Registratio
         phone: normalizePhone(form.phone),
         transaction_id: form.transaction_id.trim(),
         payment_s3_key: key,
-      } as Parameters<typeof api.registrations.create>[0]);
+      });
       setRegistration(reg);
       toast.success("Registration submitted", "An organiser will check your payment.");
       router.push("/dashboard");
@@ -290,7 +281,7 @@ function RegisterForm({ event, previous }: { event: Event; previous: Registratio
     <Container className="py-10 sm:py-14">
       <PageHeader
         title={previous ? "Submit again" : "Register"}
-        description={`${event.name} · entry ${formatPrice(OFFER_PRICE)}`}
+        description={`${event.name} · entry ${formatPrice(event.price)}`}
       />
 
       <div className="mx-auto max-w-2xl space-y-6">
@@ -357,7 +348,7 @@ function RegisterForm({ event, previous }: { event: Event; previous: Registratio
                     </Field>
                   </div>
 
-                  <Field label="Hosteller / Day Scholar" required error={errors.stay_type}>
+                  <Field label="Hosteller or day scholar" required error={errors.stay_type}>
                     {(p) => (
                       <Select
                         {...p}
@@ -393,17 +384,7 @@ function RegisterForm({ event, previous }: { event: Event; previous: Registratio
                   {/* Price + QR */}
                   <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
                     <div className="min-w-0">
-                      <div className="flex items-baseline gap-3">
-                        <span className="font-display tabular text-2xl text-muted line-through">
-                          {formatPrice(ORIGINAL_PRICE)}
-                        </span>
-                        <span className="font-display tabular text-5xl text-spot">
-                          {formatPrice(OFFER_PRICE)}
-                        </span>
-                      </div>
-                      <p className="mt-1 text-sm font-medium text-neon">
-                        Special offer — you save {formatPrice(ORIGINAL_PRICE - OFFER_PRICE)}
-                      </p>
+                      <span className="font-display tabular text-5xl text-spot">{formatPrice(event.price)}</span>
                       <p className="mt-3 leading-relaxed text-ink-soft">
                         {event.payment_info || "Scan the QR with any UPI app to pay the entry fee."}
                       </p>

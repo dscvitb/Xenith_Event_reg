@@ -189,8 +189,6 @@ async function orNull<T>(p: Promise<T>): Promise<T | null> {
 
 // ---------- S3 upload ----------
 
-const UPLOAD_TAG = "[api:upload]";
-
 /**
  * Guess the Content-Type when the browser left File.type empty. Some
  * drag-and-drop and Android file pickers do this; without a fallback S3
@@ -209,14 +207,8 @@ function effectiveContentType(file: File): string {
  * PUTs a file to a presigned S3 URL. Reports progress (0-100) when possible.
  * In mock mode the file is stored in the browser instead.
  *
- * Failure modes and what the console will show:
- *   - xhr.status === 0  → CORS preflight rejected, DNS, TLS, mixed content.
- *                         S3 never sent an HTTP response. Fix bucket CORS.
- *   - 403 + XML body    → SignatureDoesNotMatch / AccessDenied. Region,
- *                         IAM policy, or a signed header the client didn't
- *                         send (Content-Type is now the only one; see the
- *                         note below).
- *   - 400 + XML body    → Malformed presigned URL, usually a stale build.
+ * If it fails: status 0 means the request never got an HTTP response (almost
+ * always the bucket's CORS rules); 403 means signature, IAM or region.
  */
 export async function uploadToS3(
   uploadUrl: string,
@@ -229,91 +221,30 @@ export async function uploadToS3(
     return;
   }
 
-  // ── Classify the target before dialling ────────────────────────────
-  const target = new URL(uploadUrl);
-  const contentType = effectiveContentType(file);
-
-  console.group(`${UPLOAD_TAG} PUT ${target.host}${target.pathname.slice(0, 60)}…`);
-  console.log("target:", {
-    scheme: target.protocol,
-    host: target.host, // must be event-dsc.s3.ap-south-1.amazonaws.com
-    hasSignature: /X-Amz-Signature/i.test(target.search),
-    pageOrigin: location.origin,
-    pageIsHttps: location.protocol === "https:",
-    mixedContent: location.protocol === "https:" && target.protocol === "http:",
-  });
-  console.log("file:", { name: file.name, size: file.size, type: file.type, sentType: contentType });
-
-  if (location.protocol === "https:" && target.protocol === "http:") {
-    console.error(`${UPLOAD_TAG} MIXED CONTENT: https page, http upload URL. Browser will block this.`);
-    console.groupEnd();
+  if (location.protocol === "https:" && uploadUrl.startsWith("http:")) {
     throw new ApiError(0, ErrorCode.UPLOAD_FAILED, "Upload URL must be https on an https page.");
   }
 
-  // ── The PUT itself ────────────────────────────────────────────────
   await new Promise<void>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("PUT", uploadUrl);
-
-    // Content-Type is sent so S3 stores the right MIME type. The backend
-    // no longer signs it (see internal/storage/s3.go), so a mismatch here
-    // cannot cause SignatureDoesNotMatch — only a wrong stored type.
-    xhr.setRequestHeader("Content-Type", contentType);
-
-    xhr.upload.onloadstart = () => console.log(`${UPLOAD_TAG} onloadstart → request begun`);
+    // The backend doesn't sign Content-Type, so this only sets the stored MIME type.
+    xhr.setRequestHeader("Content-Type", effectiveContentType(file));
     xhr.upload.onprogress = (e) => {
-      if (!e.lengthComputable) return;
-      const pct = Math.round((e.loaded / e.total) * 100);
-      onProgress?.(pct);
+      if (e.lengthComputable) onProgress?.(Math.round((e.loaded / e.total) * 100));
     };
-
     xhr.onload = () => {
-      console.log(`${UPLOAD_TAG} onload → ${xhr.status} ${xhr.statusText}`);
-      console.log(`${UPLOAD_TAG} response headers:`, xhr.getAllResponseHeaders());
-      console.log(`${UPLOAD_TAG} response body:`, xhr.responseText?.slice(0, 600));
-      console.groupEnd();
       if (xhr.status >= 200 && xhr.status < 300) {
         onProgress?.(100);
         return resolve();
       }
-      reject(
-        new ApiError(
-          xhr.status,
-          ErrorCode.UPLOAD_FAILED,
-          `Upload rejected by S3 (${xhr.status}). ${xhr.responseText?.slice(0, 200) ?? ""}`.trim(),
-        ),
-      );
+      reject(new ApiError(xhr.status, ErrorCode.UPLOAD_FAILED, "Upload failed. Please try again."));
     };
-
-    // xhr.status === 0 here: the request never became an HTTP round-trip.
-    // For a presigned S3 URL the overwhelming cause is a missing or
-    // origin-mismatched bucket CORS rule. Anything else (DNS, refused,
-    // mixed content) would have been caught above.
-    xhr.onerror = () => {
-      console.error(
-        `${UPLOAD_TAG} onerror → xhr.status = ${xhr.status} (0 = CORS / network, not an S3 error)`,
-        { responseURL: xhr.responseURL, readyState: xhr.readyState },
-      );
-      console.groupEnd();
-      reject(new ApiError(0, ErrorCode.UPLOAD_FAILED, "Upload failed. Check your connection."));
-    };
-
-    xhr.ontimeout = () => {
-      console.error(`${UPLOAD_TAG} ontimeout`);
-      console.groupEnd();
-      reject(new ApiError(0, ErrorCode.UPLOAD_FAILED, "Upload timed out."));
-    };
-
-    xhr.onabort = () => {
-      console.error(`${UPLOAD_TAG} onabort`);
-      console.groupEnd();
-      reject(new ApiError(0, ErrorCode.UPLOAD_FAILED, "Upload aborted."));
-    };
-
+    xhr.onerror = () => reject(new ApiError(0, ErrorCode.UPLOAD_FAILED, "Upload failed. Check your connection."));
+    xhr.ontimeout = () => reject(new ApiError(0, ErrorCode.UPLOAD_FAILED, "Upload timed out. Please try again."));
+    xhr.onabort = () => reject(new ApiError(0, ErrorCode.UPLOAD_FAILED, "Upload was cancelled."));
     xhr.send(file);
   });
-
-  console.log(`${UPLOAD_TAG} upload complete`);
 }
 
 // ---------- Endpoints ----------
@@ -337,44 +268,17 @@ export const api = {
     getUploadUrl: (input: UploadUrlRequest) => request<UploadUrlResponse>("POST", "/payments/upload-url", { body: input }),
     getViewUrl: (registrationId: string) => request<ViewUrlResponse>("GET", `/payments/${registrationId}/view-url`),
 
-    /**
-     * Convenience: get a presigned URL, upload the file, return the S3 key.
-     * Logs the upload-url response and the target host before PUT so a
-     * failure can be attributed in one glance:
-     *   - missing upload_url/key → backend response mismatch
-     *   - wrong host             → backend presigned for the wrong region
-     *   - xhr.status 0           → bucket CORS
-     *   - xhr.status 403         → signature / IAM / region
-     */
+    /** Convenience: get a presigned URL, upload the file, return the S3 key. */
     async upload(file: File, onProgress?: (percent: number) => void): Promise<string> {
-      console.group(`${UPLOAD_TAG} POST /payments/upload-url`);
-      console.log("file:", { name: file.name, size: file.size, type: file.type });
-
-      let signed: UploadUrlResponse;
-      try {
-        signed = await api.payments.getUploadUrl({
-          file_name: file.name,
-          content_type: effectiveContentType(file),
-          size: file.size,
-        });
-      } catch (err) {
-        console.error(`${UPLOAD_TAG} upload-url failed:`, err);
-        console.groupEnd();
-        throw err;
+      const { upload_url, key } = await api.payments.getUploadUrl({
+        file_name: file.name,
+        content_type: effectiveContentType(file),
+        size: file.size,
+      });
+      if (!upload_url || !key) {
+        throw new ApiError(0, ErrorCode.UPLOAD_FAILED, "The server sent an incomplete upload URL. Please try again.");
       }
-      console.log("response:", signed);
-      console.groupEnd();
-
-      const uploadUrl = (signed as { upload_url?: string; url?: string }).upload_url ??
-                        (signed as { url?: string }).url;
-      const key = signed.key;
-
-      if (!uploadUrl || !key) {
-        console.error(`${UPLOAD_TAG} response missing upload_url or key:`, signed);
-        throw new ApiError(0, ErrorCode.UPLOAD_FAILED, "Upload URL response is malformed.");
-      }
-
-      await uploadToS3(uploadUrl, file, onProgress);
+      await uploadToS3(upload_url, file, onProgress);
       return key;
     },
   },

@@ -158,7 +158,7 @@ export function exportToPdf(csvData: string, filename: string) {
 
   const headers = keepIndices.map(i => rawHeaders[i].replace(/_/g, " ").toUpperCase());
   const data = rows.slice(1).map(row => keepIndices.map(i => {
-    let val = row[i];
+    const val = row[i];
     if (rawHeaders[i] === "stay_type") return val === "HOSTELLER" ? "Hosteller" : val === "DAY_SCHOLAR" ? "Day scholar" : val;
     if (rawHeaders[i] === "checked_in") return val === "true" ? "Yes" : "No";
     return val;
@@ -224,7 +224,7 @@ export function exportToPdf(csvData: string, filename: string) {
       }
     },
     margin: { top: 100, left: 40, right: 40, bottom: 40 },
-    didDrawPage: (data) => {
+    didDrawPage: () => {
       // Footer page numbers
       doc.setTextColor("#" + COLORS.muted);
       doc.setFontSize(8);

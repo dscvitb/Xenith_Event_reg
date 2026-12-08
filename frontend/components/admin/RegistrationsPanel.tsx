@@ -21,8 +21,8 @@ import {
 import { useApi } from "@/hooks/useApi";
 import { api } from "@/lib/api";
 import { getErrorMessage } from "@/lib/errors";
-import { cn, downloadFile, formatDateTime } from "@/lib/utils";
-import { exportToExcel, exportToPdf } from "@/lib/exporters"; // <-- Import new helpers
+import { cn, downloadFile, formatDateTime, stayLabel } from "@/lib/utils";
+import { exportToExcel, exportToPdf } from "@/lib/exporters";
 import type { AdminStats, Paginated, Registration, RegistrationStatus } from "@/types";
 
 export type StatusFilter = RegistrationStatus | "ALL";
@@ -143,10 +143,10 @@ export default function RegistrationsPanel({
         toast.success("CSV downloaded");
       } else if (format === "excel") {
         await exportToExcel(csv, `${baseName}.xlsx`);
-        toast.success("Excel downloaded", "Styled with Xenith colors.");
+        toast.success("Excel downloaded", "Styled in the Xenith colours.");
       } else if (format === "pdf") {
         exportToPdf(csv, `${baseName}.pdf`);
-        toast.success("PDF downloaded", "Styled with Xenith colors.");
+        toast.success("PDF downloaded", "Styled in the Xenith colours.");
       }
     } catch (err) {
       toast.error(`Couldn't export ${format.toUpperCase()}`, getErrorMessage(err));
@@ -305,7 +305,7 @@ export default function RegistrationsPanel({
                 Clear
               </Button>
               <Button size="sm" loading={bulkLoading} onClick={handleBulkApprove}>
-                Approve Selected
+                Approve selected
               </Button>
             </div>
           </motion.div>
@@ -424,7 +424,7 @@ export default function RegistrationsPanel({
                       <td className="px-5 py-3.5 font-mono text-[0.8125rem] text-ink-soft">{r.reg_number}</td>
                       <td className="px-5 py-3.5 text-ink-soft">
                         <span className="caps text-[0.625rem]">
-                          {r.stay_type === "HOSTELLER" ? "Hosteller" : r.stay_type === "DAY_SCHOLAR" ? "Day scholar" : "—"}
+                          {stayLabel(r.stay_type) || "-"}
                         </span>
                       </td>
                       <td className="tabular whitespace-nowrap px-5 py-3.5 text-ink-soft">{formatDateTime(r.created_at)}</td>

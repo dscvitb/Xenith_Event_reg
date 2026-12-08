@@ -2,6 +2,7 @@
 
 /**
  * 1080x1920 share card for WhatsApp status / Instagram story.
+ * No QR, reg number, phone or email: the card is meant to be posted publicly.
  */
 import { useEffect, useState } from "react";
 import { Button, Card, CardBody, CardHeader } from "@/components/ui/ui";
@@ -12,27 +13,34 @@ type Props = { name: string; eventName: string; date: string; venue: string };
 const W = 1080;
 const H = 1920;
 
+/**
+ * next/font registers fonts under generated family names, so read the real
+ * family list from the CSS variables set in app/layout.tsx.
+ */
+function fontFamily(cssVar: "--font-shoulders" | "--font-bricolage"): string {
+  const value = getComputedStyle(document.documentElement).getPropertyValue(cssVar).trim();
+  return value ? `${value}, system-ui, sans-serif` : "system-ui, sans-serif";
+}
+
 // Helper to load images into the canvas
 const loadImage = (src: string): Promise<HTMLImageElement> => {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.crossOrigin = "anonymous";
     img.onload = () => resolve(img);
-    img.onerror = () => {
-      console.error(`[StoryCard] Failed to load image: ${src}`);
-      reject(new Error(`Failed to load image: ${src}`));
-    };
+    img.onerror = () => reject(new Error(`Failed to load image: ${src}`));
     img.src = src;
   });
 };
 
 async function drawCard({ name, eventName, date, venue }: Props): Promise<string> {
-  console.log("[StoryCard] Starting to draw new card...");
   const canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext("2d");
   if (!ctx) return "";
+  const display = fontFamily("--font-shoulders");
+  const text = fontFamily("--font-bricolage");
 
   // ── 1. Background & Spotlight ──────────────────────────────────────
   ctx.fillStyle = "#0f0a12"; // Night
@@ -46,26 +54,24 @@ async function drawCard({ name, eventName, date, venue }: Props): Promise<string
 
   // ── 2. Load Logos ──────────────────────────────────────────────────
   try {
-    console.log("[StoryCard] Loading logos...");
     const dscLogo = await loadImage("/logos/dsc-logo.png");
     const vitLogo = await loadImage("/logos/vit-bhopal-logo-white.png");
 
     ctx.drawImage(dscLogo, 80, 80, 140, 140);
     ctx.drawImage(vitLogo, W - 80 - 240, 100, 240, 80);
-    console.log("[StoryCard] Logos loaded successfully.");
-  } catch (err) {
-    console.warn("[StoryCard] Could not load logos. Drawing without them.", err);
+  } catch {
+    // Draw the card without the logos rather than not at all.
   }
 
   ctx.textAlign = "center";
 
   // ── 3. Top Text ────────────────────────────────────────────────────
   ctx.fillStyle = "#a796ab"; // Muted
-  ctx.font = "600 36px 'Bricolage Grotesque', system-ui, sans-serif";
+  ctx.font = `600 36px ${text}`;
   ctx.fillText("I'M GOING TO", W / 2, 400);
 
   ctx.fillStyle = "#ffe4f1"; // Neon Core
-  ctx.font = "800 140px 'Big Shoulders', system-ui, sans-serif";
+  ctx.font = `800 140px ${display}`;
   ctx.shadowColor = "#ff3e9a";
   ctx.shadowBlur = 40;
   ctx.fillText(eventName.toUpperCase(), W / 2, 540);
@@ -110,7 +116,7 @@ async function drawCard({ name, eventName, date, venue }: Props): Promise<string
   const fitText = (value: string, y: number, size: number, color: string, weight = "700", max = 780) => {
     let s = size;
     do {
-      ctx.font = `${weight} ${s}px 'Bricolage Grotesque', system-ui, sans-serif`;
+      ctx.font = `${weight} ${s}px ${text}`;
       s -= 2;
     } while (ctx.measureText(value).width > max && s > 20);
     ctx.fillStyle = color;
@@ -120,8 +126,8 @@ async function drawCard({ name, eventName, date, venue }: Props): Promise<string
   fitText(name, 880, 80, "#f7efe4", "800");
   
   ctx.fillStyle = "#a796ab";
-  ctx.font = "500 40px 'Bricolage Grotesque', system-ui, sans-serif";
-  ctx.fillText("has a ticket", 960);
+  ctx.font = `500 40px ${text}`;
+  ctx.fillText("has a ticket", W / 2, 960);
 
   // Divider
   ctx.fillStyle = "#211729"; // Fog
@@ -133,14 +139,13 @@ async function drawCard({ name, eventName, date, venue }: Props): Promise<string
 
   // ── 6. Footer ──────────────────────────────────────────────────────
   ctx.fillStyle = "#f7efe4";
-  ctx.font = "800 56px 'Big Shoulders', system-ui, sans-serif";
+  ctx.font = `800 56px ${display}`;
   ctx.fillText("SEE YOU THERE!", W / 2, 1620);
 
   ctx.fillStyle = "#a796ab";
-  ctx.font = "600 32px 'Bricolage Grotesque', system-ui, sans-serif";
+  ctx.font = `600 32px ${text}`;
   ctx.fillText("PRESENTED BY DSC, VIT BHOPAL", W / 2, 1750);
 
-  console.log("[StoryCard] Drawing complete.");
   return canvas.toDataURL("image/png");
 }
 
@@ -150,12 +155,12 @@ export default function StoryCard({ name, eventName, date, venue }: Props) {
   useEffect(() => {
     let active = true;
     
-    // We add a slight timeout to ensure browser fonts are fully painted
-    setTimeout(() => {
-      void drawCard({ name, eventName, date, venue }).then((dataUrl) => {
+    // Wait for the web fonts, or the canvas falls back to a system font.
+    void document.fonts.ready
+      .then(() => drawCard({ name, eventName, date, venue }))
+      .then((dataUrl) => {
         if (active && dataUrl) setImage(dataUrl);
       });
-    }, 100);
 
     return () => {
       active = false;
@@ -196,8 +201,9 @@ export default function StoryCard({ name, eventName, date, venue }: Props) {
         description="Safe to post. It has no QR or personal details except your name." 
       />
       <CardBody className="flex flex-col items-center gap-4">
-        <img 
-          src={image} 
+        {/* eslint-disable-next-line @next/next/no-img-element -- canvas data: URL */}
+        <img
+          src={image}
           alt="Preview of your story card" 
           className="w-56 rounded-xl border border-mist shadow-2xl" 
         />
