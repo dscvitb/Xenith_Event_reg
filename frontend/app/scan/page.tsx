@@ -6,10 +6,9 @@ import ProtectedRoute from "@/components/ProtectedRoute";
 import { useAuth } from "@/hooks/useAuth";
 import { api } from "@/lib/api";
 import { ApiError } from "@/lib/errors";
-import { cn } from "@/lib/utils";
+import { cn, stayLabel } from "@/lib/utils";
 import type { Registration, ScanStats } from "@/types";
 import { Button } from "@/components/ui/ui";
-import { toast } from "@/components/ui/Toast";
 
 type ScanState =
   | { type: "idle" }
@@ -30,6 +29,11 @@ function Scanner() {
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const isMounted = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  /** True while a ticket is being checked or its result is on screen. A ref, not state:
+   *  the camera callback is created once, so it would only ever see the first render's state. */
+  const busy = useRef(false);
+  /** Latest decode handler, so the camera callback (registered once) never goes stale. */
+  const onDecode = useRef<(text: string) => void>(() => {});
   
   const [state, setState] = useState<ScanState>({ type: "idle" });
   const [stats, setStats] = useState<ScanStats | null>(null);
@@ -61,12 +65,11 @@ function Scanner() {
           qrbox: { width: 280, height: 280 },
           aspectRatio: 1.0
         },
-        handleScanSuccess,
+        (text) => onDecode.current(text),
         () => {} // ignore scan errors (happens every frame when no QR is visible)
       )
-      .catch((err) => {
-        console.error(err);
-        setCameraError("Could not access camera. You can still upload a photo of the QR below.");
+      .catch(() => {
+        setCameraError("Couldn't open the camera. You can still upload a photo of the QR.");
       });
 
     return () => {
@@ -77,7 +80,9 @@ function Scanner() {
   }, []);
 
   async function handleScanSuccess(decodedText: string) {
-    if (state.type === "processing" || state.type === "success") return;
+    // The camera reports the same QR ~10 times a second: only the first one counts.
+    if (busy.current) return;
+    busy.current = true;
     setState({ type: "processing" });
     
     if (navigator.vibrate) navigator.vibrate([50, 50, 50]);
@@ -99,31 +104,69 @@ function Scanner() {
       setState({ type: "error", message, reg });
     }
 
-    // Auto-reset after 3.5 seconds
-    setTimeout(() => setState({ type: "idle" }), 3500);
+    // Show the result for 3.5 seconds, then get ready for the next person.
+    setTimeout(() => {
+      busy.current = false;
+      setState({ type: "idle" });
+    }, 3500);
   }
+
+  useEffect(() => {
+    onDecode.current = (text) => void handleScanSuccess(text);
+  });
 
   async function onFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
-    if (!file || !scannerRef.current) return;
+    // Reset the input so the same file can be picked again.
+    e.target.value = "";
+    if (!file || busy.current) return;
 
-    // Reset file input so the same file can be uploaded again if needed
-    e.target.value = ""; 
-    
-    setState({ type: "processing" });
-
+    // scanFile only decodes (it doesn't call the camera callback), and it can't
+    // run on the instance that owns the live camera, so use a separate reader.
+    const reader = new Html5Qrcode("qr-file-reader", { verbose: false });
+    let decoded: string;
     try {
-      // scanFile automatically calls handleScanSuccess on success
-      await scannerRef.current.scanFile(file, true);
-    } catch (err) {
-      console.error(err);
-      setState({ type: "error", message: "Could not find a valid QR code in that image." });
-      setTimeout(() => setState({ type: "idle" }), 3000);
+      decoded = await reader.scanFile(file, false);
+    } catch {
+      busy.current = true;
+      setState({ type: "error", message: "Couldn't find a QR code in that image." });
+      setTimeout(() => {
+        busy.current = false;
+        setState({ type: "idle" });
+      }, 3000);
+      return;
+    } finally {
+      reader.clear();
     }
+    await handleScanSuccess(decoded);
   }
 
+  const uploadButton = (
+    <>
+      <input
+        type="file"
+        accept="image/*"
+        className="hidden"
+        ref={fileInputRef}
+        onChange={onFileChange}
+      />
+      <Button
+        variant="secondary"
+        className="rounded-full gap-2 border-mist/50 bg-paper/50 text-ink hover:bg-fog backdrop-blur"
+        onClick={() => fileInputRef.current?.click()}
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-4" aria-hidden>
+          <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+          <circle cx="8.5" cy="8.5" r="1.5" />
+          <polyline points="21 15 16 10 5 21" />
+        </svg>
+        Upload QR from gallery
+      </Button>
+    </>
+  );
+
   return (
-    <div className="flex h-[calc(100dvh-4rem)] flex-col bg-night text-ink overflow-hidden">
+    <div className="flex h-[calc(100dvh-4rem)] flex-col bg-paper text-ink overflow-hidden">
       
       {/* Global styles to hide the library's default UI */}
       <style jsx global>{`
@@ -169,51 +212,28 @@ function Scanner() {
       <div className="relative flex-1 overflow-hidden bg-black">
         
         <div id="qr-reader" className="absolute inset-0 z-0" />
+        <div id="qr-file-reader" className="hidden" aria-hidden />
         
         {/* Scan overlay frame */}
-        {state.type === "idle" && (
+        {state.type === "idle" && !cameraError && (
           <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center">
-            {!cameraError && (
-              <div className="relative size-72 overflow-hidden rounded-3xl border-2 border-neon/50 shadow-[0_0_0_9999px_rgba(15,10,18,0.85)]">
+            <div className="relative size-72 overflow-hidden rounded-3xl border-2 border-neon/50 shadow-[0_0_0_9999px_rgba(15,10,18,0.85)]">
                 <div className="absolute inset-x-0 h-1 bg-neon shadow-[0_0_15px_3px_rgba(255,62,154,0.8)] animate-[scan_2s_ease-in-out_infinite]" />
                 <div className="absolute left-0 top-0 size-8 rounded-tl-3xl border-l-4 border-t-4 border-neon" />
                 <div className="absolute right-0 top-0 size-8 rounded-tr-3xl border-r-4 border-t-4 border-neon" />
                 <div className="absolute bottom-0 left-0 size-8 rounded-bl-3xl border-b-4 border-l-4 border-neon" />
                 <div className="absolute bottom-0 right-0 size-8 rounded-br-3xl border-b-4 border-r-4 border-neon" />
               </div>
-            )}
             
-            <p className="mt-8 text-center text-sm font-semibold text-neon tracking-widest uppercase">
-              {cameraError ? "Camera unavailable" : "Point at the student's QR code"}
+            <p className="mt-8 text-center text-sm font-semibold uppercase tracking-widest text-neon">
+              Point at the student&apos;s QR code
             </p>
-
-            {/* Custom Upload Button */}
-            <div className="mt-12 pointer-events-auto">
-              <input
-                type="file"
-                accept="image/*"
-                className="hidden"
-                ref={fileInputRef}
-                onChange={onFileChange}
-              />
-              <Button
-                variant="secondary"
-                className="rounded-full gap-2 border-mist/50 bg-night/50 text-ink hover:bg-fog backdrop-blur"
-                onClick={() => fileInputRef.current?.click()}
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-4">
-                  <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-                  <circle cx="8.5" cy="8.5" r="1.5" />
-                  <polyline points="21 15 16 10 5 21" />
-                </svg>
-                Upload QR from gallery
-              </Button>
-            </div>
+            <div className="pointer-events-auto mt-12">{uploadButton}</div>
           </div>
         )}
 
         {cameraError && state.type === "idle" && (
-          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-night/90 p-6 text-center">
+          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-paper/90 p-6 text-center">
             <div className="size-16 rounded-full bg-signal/10 flex items-center justify-center mb-4">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-8 text-signal">
                 <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
@@ -221,9 +241,12 @@ function Scanner() {
               </svg>
             </div>
             <p className="text-signal text-lg font-semibold max-w-sm">{cameraError}</p>
-            <Button variant="secondary" className="mt-6" onClick={() => window.location.reload()}>
-              Try Again
-            </Button>
+            <div className="mt-6 flex flex-wrap justify-center gap-3">
+              {uploadButton}
+              <Button variant="ghost" onClick={() => window.location.reload()}>
+                Try again
+              </Button>
+            </div>
           </div>
         )}
 
@@ -252,12 +275,12 @@ function Scanner() {
                     <p className="text-xs uppercase tracking-wider opacity-70">Reg no</p>
                     <p className="font-mono text-lg font-semibold">{state.reg.reg_number}</p>
                   </div>
-                  <div>
-                    <p className="text-xs uppercase tracking-wider opacity-70">Stay</p>
-                    <p className="text-lg font-semibold capitalize">
-                      {state.reg.stay_type === "HOSTELLER" ? "Hosteller" : "Day Scholar"}
-                    </p>
-                  </div>
+                  {stayLabel(state.reg.stay_type) && (
+                    <div>
+                      <p className="text-xs uppercase tracking-wider opacity-70">Stay</p>
+                      <p className="text-lg font-semibold">{stayLabel(state.reg.stay_type)}</p>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -265,9 +288,9 @@ function Scanner() {
         )}
 
         {state.type === "processing" && (
-          <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-night/80 backdrop-blur-sm">
+          <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-paper/80 backdrop-blur-sm">
             <span className="size-12 animate-spin rounded-full border-4 border-spot border-t-transparent" />
-            <p className="mt-4 text-sm font-semibold text-spot">Verifying...</p>
+            <p className="mt-4 text-sm font-semibold text-spot">Verifying…</p>
           </div>
         )}
       </div>
