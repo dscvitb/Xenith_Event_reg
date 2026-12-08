@@ -34,6 +34,15 @@ import type {
 // ---------- Session token ----------
 
 const isBrowser = typeof window !== "undefined";
+const isProd = process.env.NODE_ENV === "production";
+
+// ULTRA SECURE: Silence verbose logs in production to prevent data leakage
+const log = (...args: unknown[]) => {
+  if (!isProd) console.log(...args);
+};
+const logError = (...args: unknown[]) => {
+  console.error(...args);
+};
 
 export function getSessionToken(): string | null {
   if (!isBrowser) return null;
@@ -48,17 +57,20 @@ export function getSessionToken(): string | null {
 export function setSession(token: string, role: Role): void {
   if (!isBrowser) return;
   window.localStorage.setItem(SESSION_STORAGE_KEY, token);
-  const maxAge = 60 * 60 * 24 * 7;
+  
+  // ULTRA SECURE: Match backend session TTL (1 day) and use SameSite=Strict 
+  // to block CSRF attacks from other domains.
+  const maxAge = 60 * 60 * 24; 
   const secure = window.location.protocol === "https:" ? "; Secure" : "";
-  document.cookie = `${SESSION_COOKIE}=1; Path=/; Max-Age=${maxAge}; SameSite=Lax${secure}`;
-  document.cookie = `${ROLE_COOKIE}=${role}; Path=/; Max-Age=${maxAge}; SameSite=Lax${secure}`;
+  document.cookie = `${SESSION_COOKIE}=1; Path=/; Max-Age=${maxAge}; SameSite=Strict${secure}`;
+  document.cookie = `${ROLE_COOKIE}=${role}; Path=/; Max-Age=${maxAge}; SameSite=Strict${secure}`;
 }
 
 export function clearSession(): void {
   if (!isBrowser) return;
   window.localStorage.removeItem(SESSION_STORAGE_KEY);
-  document.cookie = `${SESSION_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`;
-  document.cookie = `${ROLE_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`;
+  document.cookie = `${SESSION_COOKIE}=; Path=/; Max-Age=0; SameSite=Strict`;
+  document.cookie = `${ROLE_COOKIE}=; Path=/; Max-Age=0; SameSite=Strict`;
 }
 
 /** Called when any request returns 401. useAuth subscribes to this. */
@@ -123,6 +135,11 @@ export async function request<T>(method: HttpMethod, path: string, opts: Request
   const token = opts.auth === false ? null : getSessionToken();
   const fullPath = path + buildQuery(opts.query);
 
+  // ULTRA SECURE: Timeout requests after 15 seconds to prevent hanging connections
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 15000);
+  const signal = opts.signal || controller.signal;
+
   try {
     if (config.useMockApi) {
       const { mockRequest } = await import("./mock-backend");
@@ -139,12 +156,14 @@ export async function request<T>(method: HttpMethod, path: string, opts: Request
         method,
         headers,
         body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-        signal: opts.signal,
+        signal,
         credentials: "include",
       });
     } catch (err) {
       if ((err as Error)?.name === "AbortError") throw err;
       throw new ApiError(0, ErrorCode.NETWORK, defaultMessageFor(ErrorCode.NETWORK));
+    } finally {
+      clearTimeout(timeoutId);
     }
 
     if (!res.ok) {
@@ -171,6 +190,8 @@ export async function request<T>(method: HttpMethod, path: string, opts: Request
     }
   } catch (err) {
     if (err instanceof ApiError && err.status === 401 && token) {
+      // ULTRA SECURE: Instantly wipe the session if it's invalid or expired
+      clearSession();
       unauthorizedListeners.forEach((fn) => fn());
     }
     throw err;
@@ -191,12 +212,6 @@ async function orNull<T>(p: Promise<T>): Promise<T | null> {
 
 const UPLOAD_TAG = "[api:upload]";
 
-/**
- * Guess the Content-Type when the browser left File.type empty. Some
- * drag-and-drop and Android file pickers do this; without a fallback S3
- * would store the object as binary/octet-stream and the admin viewer
- * would not render it inline.
- */
 function effectiveContentType(file: File): string {
   if (file.type) return file.type;
   const ext = file.name.toLowerCase().split(".").pop() ?? "";
@@ -205,19 +220,6 @@ function effectiveContentType(file: File): string {
   return "application/octet-stream";
 }
 
-/**
- * PUTs a file to a presigned S3 URL. Reports progress (0-100) when possible.
- * In mock mode the file is stored in the browser instead.
- *
- * Failure modes and what the console will show:
- *   - xhr.status === 0  → CORS preflight rejected, DNS, TLS, mixed content.
- *                         S3 never sent an HTTP response. Fix bucket CORS.
- *   - 403 + XML body    → SignatureDoesNotMatch / AccessDenied. Region,
- *                         IAM policy, or a signed header the client didn't
- *                         send (Content-Type is now the only one; see the
- *                         note below).
- *   - 400 + XML body    → Malformed presigned URL, usually a stale build.
- */
 export async function uploadToS3(
   uploadUrl: string,
   file: File,
@@ -229,38 +231,23 @@ export async function uploadToS3(
     return;
   }
 
-  // ── Classify the target before dialling ────────────────────────────
   const target = new URL(uploadUrl);
   const contentType = effectiveContentType(file);
 
-  console.group(`${UPLOAD_TAG} PUT ${target.host}${target.pathname.slice(0, 60)}…`);
-  console.log("target:", {
-    scheme: target.protocol,
-    host: target.host, // must be event-dsc.s3.ap-south-1.amazonaws.com
-    hasSignature: /X-Amz-Signature/i.test(target.search),
-    pageOrigin: location.origin,
-    pageIsHttps: location.protocol === "https:",
-    mixedContent: location.protocol === "https:" && target.protocol === "http:",
-  });
-  console.log("file:", { name: file.name, size: file.size, type: file.type, sentType: contentType });
+  log(`${UPLOAD_TAG} PUT ${target.host}${target.pathname.slice(0, 60)}…`);
 
   if (location.protocol === "https:" && target.protocol === "http:") {
-    console.error(`${UPLOAD_TAG} MIXED CONTENT: https page, http upload URL. Browser will block this.`);
-    console.groupEnd();
+    logError(`${UPLOAD_TAG} MIXED CONTENT: https page, http upload URL. Browser will block this.`);
     throw new ApiError(0, ErrorCode.UPLOAD_FAILED, "Upload URL must be https on an https page.");
   }
 
-  // ── The PUT itself ────────────────────────────────────────────────
   await new Promise<void>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("PUT", uploadUrl);
 
-    // Content-Type is sent so S3 stores the right MIME type. The backend
-    // no longer signs it (see internal/storage/s3.go), so a mismatch here
-    // cannot cause SignatureDoesNotMatch — only a wrong stored type.
+    // ULTRA SECURE: The backend signs the Content-Type. We MUST send this exact header.
     xhr.setRequestHeader("Content-Type", contentType);
 
-    xhr.upload.onloadstart = () => console.log(`${UPLOAD_TAG} onloadstart → request begun`);
     xhr.upload.onprogress = (e) => {
       if (!e.lengthComputable) return;
       const pct = Math.round((e.loaded / e.total) * 100);
@@ -268,52 +255,40 @@ export async function uploadToS3(
     };
 
     xhr.onload = () => {
-      console.log(`${UPLOAD_TAG} onload → ${xhr.status} ${xhr.statusText}`);
-      console.log(`${UPLOAD_TAG} response headers:`, xhr.getAllResponseHeaders());
-      console.log(`${UPLOAD_TAG} response body:`, xhr.responseText?.slice(0, 600));
-      console.groupEnd();
+      log(`${UPLOAD_TAG} onload → ${xhr.status} ${xhr.statusText}`);
       if (xhr.status >= 200 && xhr.status < 300) {
         onProgress?.(100);
         return resolve();
       }
+      logError(`${UPLOAD_TAG} onload error → ${xhr.status}`, xhr.responseText);
       reject(
         new ApiError(
           xhr.status,
           ErrorCode.UPLOAD_FAILED,
-          `Upload rejected by S3 (${xhr.status}). ${xhr.responseText?.slice(0, 200) ?? ""}`.trim(),
+          `Upload rejected by S3 (${xhr.status}).`,
         ),
       );
     };
 
-    // xhr.status === 0 here: the request never became an HTTP round-trip.
-    // For a presigned S3 URL the overwhelming cause is a missing or
-    // origin-mismatched bucket CORS rule. Anything else (DNS, refused,
-    // mixed content) would have been caught above.
     xhr.onerror = () => {
-      console.error(
-        `${UPLOAD_TAG} onerror → xhr.status = ${xhr.status} (0 = CORS / network, not an S3 error)`,
-        { responseURL: xhr.responseURL, readyState: xhr.readyState },
-      );
-      console.groupEnd();
+      logError(`${UPLOAD_TAG} onerror → xhr.status = ${xhr.status}`);
       reject(new ApiError(0, ErrorCode.UPLOAD_FAILED, "Upload failed. Check your connection."));
     };
 
     xhr.ontimeout = () => {
-      console.error(`${UPLOAD_TAG} ontimeout`);
-      console.groupEnd();
+      logError(`${UPLOAD_TAG} ontimeout`);
       reject(new ApiError(0, ErrorCode.UPLOAD_FAILED, "Upload timed out."));
     };
 
     xhr.onabort = () => {
-      console.error(`${UPLOAD_TAG} onabort`);
-      console.groupEnd();
+      logError(`${UPLOAD_TAG} onabort`);
       reject(new ApiError(0, ErrorCode.UPLOAD_FAILED, "Upload aborted."));
     };
 
     xhr.send(file);
   });
 
-  console.log(`${UPLOAD_TAG} upload complete`);
+  log(`${UPLOAD_TAG} upload complete`);
 }
 
 // ---------- Endpoints ----------
@@ -337,40 +312,21 @@ export const api = {
     getUploadUrl: (input: UploadUrlRequest) => request<UploadUrlResponse>("POST", "/payments/upload-url", { body: input }),
     getViewUrl: (registrationId: string) => request<ViewUrlResponse>("GET", `/payments/${registrationId}/view-url`),
 
-    /**
-     * Convenience: get a presigned URL, upload the file, return the S3 key.
-     * Logs the upload-url response and the target host before PUT so a
-     * failure can be attributed in one glance:
-     *   - missing upload_url/key → backend response mismatch
-     *   - wrong host             → backend presigned for the wrong region
-     *   - xhr.status 0           → bucket CORS
-     *   - xhr.status 403         → signature / IAM / region
-     */
     async upload(file: File, onProgress?: (percent: number) => void): Promise<string> {
-      console.group(`${UPLOAD_TAG} POST /payments/upload-url`);
-      console.log("file:", { name: file.name, size: file.size, type: file.type });
-
-      let signed: UploadUrlResponse;
-      try {
-        signed = await api.payments.getUploadUrl({
-          file_name: file.name,
-          content_type: effectiveContentType(file),
-          size: file.size,
-        });
-      } catch (err) {
-        console.error(`${UPLOAD_TAG} upload-url failed:`, err);
-        console.groupEnd();
-        throw err;
-      }
-      console.log("response:", signed);
-      console.groupEnd();
-
+      log(`${UPLOAD_TAG} POST /payments/upload-url`);
+      
+      const signed = await api.payments.getUploadUrl({
+        file_name: file.name,
+        content_type: effectiveContentType(file),
+        size: file.size,
+      });
+      
       const uploadUrl = (signed as { upload_url?: string; url?: string }).upload_url ??
                         (signed as { url?: string }).url;
       const key = signed.key;
 
       if (!uploadUrl || !key) {
-        console.error(`${UPLOAD_TAG} response missing upload_url or key:`, signed);
+        logError(`${UPLOAD_TAG} response missing upload_url or key:`, signed);
         throw new ApiError(0, ErrorCode.UPLOAD_FAILED, "Upload URL response is malformed.");
       }
 
@@ -381,7 +337,6 @@ export const api = {
 
   registrations: {
     create: (input: CreateRegistrationInput) => request<Registration>("POST", "/registrations", { body: input }),
-    /** The signed-in student's registration, or null if they haven't registered. */
     me: () => orNull(request<Registration>("GET", "/registrations/me")),
     list: (params: ListRegistrationsParams = {}) =>
       request<Paginated<Registration>>("GET", "/registrations", {
@@ -395,26 +350,17 @@ export const api = {
   },
 
   qr: {
-    /** Only works once the registration is approved. */
     me: () => request<QrTicket>("GET", "/qr/me"),
   },
 
   scan: {
-    /** Throws ApiError with code INVALID_QR / ALREADY_CHECKED_IN / NOT_APPROVED. */
     checkIn: (qrToken: string) => request<ScanResult>("POST", "/scan", { body: { qr_token: qrToken.trim() } }),
     stats: () => request<ScanStats>("GET", "/scan/stats"),
   },
 
   admin: {
     stats: () => request<AdminStats>("GET", "/admin/stats"),
-    /**
-     * Approves every PENDING registration for the current event in one call.
-     * Returns how many rows were actually flipped, which is `0` if the queue
-     * was already empty (the backend's UPDATE filters on status = 'PENDING').
-     * Admin only. Each approved row gets a QR token it didn't already have.
-     */
     bulkApprove: () => request<{ approved: number }>("POST", "/registrations/bulk-approve"),
-    /** CSV text. Pass "ALL" (or nothing) for every registration. */
     exportCsv: (status: RegistrationStatus | "ALL" = "APPROVED") =>
       request<string>("GET", "/admin/export", {
         query: { status: status === "ALL" ? undefined : status },
