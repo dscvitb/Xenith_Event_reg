@@ -22,7 +22,7 @@ import {
 import { useApi } from "@/hooks/useApi";
 import { api } from "@/lib/api";
 import { getErrorMessage } from "@/lib/errors";
-import { cn, formatDateTime, yearLabel } from "@/lib/utils";
+import { cn, formatDateTime, stayLabel } from "@/lib/utils";
 import type { Registration } from "@/types";
 
 const QUICK_REASONS = [
@@ -156,8 +156,10 @@ function ReviewBody({
           <DetailRow label="Reg no">
             <span className="font-mono">{reg.reg_number}</span>
           </DetailRow>
-          <DetailRow label="Year">{yearLabel(reg.year)}</DetailRow>
-          <DetailRow label="Branch">{reg.branch}</DetailRow>
+          <DetailRow label="Stay">{stayLabel(reg.stay_type) || "-"}</DetailRow>
+          <DetailRow label="UPI txn">
+            <span className="font-mono">{reg.transaction_id || "-"}</span>
+          </DetailRow>
           <DetailRow label="Phone">
             <a href={`tel:+91${reg.phone}`} className="hover:text-neon-hot">
               {reg.phone}

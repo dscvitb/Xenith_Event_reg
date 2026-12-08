@@ -9,6 +9,9 @@ export type Role = "student" | "volunteer" | "admin";
 
 export type RegistrationStatus = "PENDING" | "APPROVED" | "REJECTED";
 
+/** Where the student lives. Empty only on registrations made before the field existed. */
+export type StayType = "HOSTELLER" | "DAY_SCHOLAR" | "";
+
 export interface User {
   id: string;
   email: string;
@@ -39,6 +42,9 @@ export interface Registration {
   email: string;
   reg_number: string;
   phone: string;
+  stay_type: StayType;
+  /** UPI transaction ID the student typed in. */
+  transaction_id: string;
   payment_s3_key: string;
   status: RegistrationStatus;
   reject_reason?: string | null;
@@ -54,6 +60,8 @@ export interface CreateRegistrationInput {
   name: string;
   reg_number: string;
   phone: string;
+  stay_type: StayType;
+  transaction_id: string;
   payment_s3_key: string;
 }
 

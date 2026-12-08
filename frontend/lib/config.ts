@@ -25,7 +25,7 @@ export const config = {
   },
 } as const;
 
-/** Cookie names. Mirrored from localStorage so middleware.ts can read them. */
+/** Cookie names. Mirrored from localStorage so proxy.ts can read them. */
 export const SESSION_COOKIE = "xenith_session";
 export const ROLE_COOKIE = "xenith_role";
 export const SESSION_STORAGE_KEY = "xenith_session";
@@ -33,21 +33,6 @@ export const SESSION_STORAGE_KEY = "xenith_session";
 /** Payment screenshot rules (from the spec: JPG/PNG, max 5 MB). */
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 export const ALLOWED_UPLOAD_TYPES = ["image/jpeg", "image/png"] as const;
-
-export const YEARS = [1, 2, 3, 4] as const;
-
-export const BRANCHES = [
-  "CSE",
-  "CSE (AI & ML)",
-  "CSE (Cyber Security)",
-  "CSE (Data Science)",
-  "CSE (Cloud Computing)",
-  "CSE (Gaming Technology)",
-  "ECE",
-  "Mechanical",
-  "Bioengineering",
-  "Other",
-] as const;
 
 /** Where each role lands after signing in. */
 export const ROLE_HOME: Record<"student" | "volunteer" | "admin", string> = {

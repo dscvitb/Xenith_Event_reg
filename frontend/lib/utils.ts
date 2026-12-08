@@ -53,9 +53,9 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export function yearLabel(year: number): string {
-  const suffix = year === 1 ? "st" : year === 2 ? "nd" : year === 3 ? "rd" : "th";
-  return `${year}${suffix} year`;
+/** "Hosteller" / "Day scholar" for a registration's stay type ("" for older rows). */
+export function stayLabel(stay: string | null | undefined): string {
+  return stay === "HOSTELLER" ? "Hosteller" : stay === "DAY_SCHOLAR" ? "Day scholar" : "";
 }
 
 export const STATUS_LABEL: Record<RegistrationStatus, string> = {

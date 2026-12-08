@@ -80,7 +80,7 @@ function seed(): MockDb {
         venue: "Auditorium, AB-1",
         price: 199,
         registration_open: true,
-        payment_info: "Pay ₹199 via UPI to dsc@upi and upload the screenshot.",
+        payment_info: "Scan the QR with any UPI app, then enter the transaction ID and upload the screenshot.",
       },
     ],
     registrations: [],
@@ -337,8 +337,11 @@ route("POST", "/registrations", ({ db, token, body }) => {
   if (nameErr) errors.name = nameErr;
   if (regErr) errors.reg_number = regErr;
   if (phoneErr) errors.phone = phoneErr;
-  if (![1, 2, 3, 4].includes(Number(input.year))) errors.year = "Select your year.";
-  if (!String(input.branch ?? "").trim()) errors.branch = "Select your branch.";
+  if (input.stay_type !== "HOSTELLER" && input.stay_type !== "DAY_SCHOLAR") errors.stay_type = "Select hosteller or day scholar.";
+  const txn = String(input.transaction_id ?? "").trim();
+  if (!txn) errors.transaction_id = "Enter the UPI transaction ID.";
+  else if (txn.length < 6 || txn.length > 40)
+    errors.transaction_id = "Use the alphanumeric ID from your UPI app (6–40 characters).";
   if (!input.payment_s3_key || !db.uploads.includes(input.payment_s3_key))
     errors.payment_s3_key = "Upload your payment screenshot.";
   if (Object.keys(errors).length) fail(400, ErrorCode.VALIDATION, "Please fix the highlighted fields.", errors);
@@ -359,8 +362,8 @@ route("POST", "/registrations", ({ db, token, body }) => {
     name: input.name.trim(),
     email: user.email,
     reg_number: regNumber,
-    year: Number(input.year),
-    branch: input.branch.trim(),
+    stay_type: input.stay_type,
+    transaction_id: txn,
     phone: normalizePhone(input.phone),
     payment_s3_key: input.payment_s3_key,
     status: "PENDING",
@@ -399,7 +402,7 @@ route("GET", "/registrations", ({ db, token, query }): Paginated<Registration> =
   if (checkedIn === "true" || checkedIn === "false") items = items.filter((r) => String(r.checked_in) === checkedIn);
   if (search) {
     items = items.filter((r) =>
-      [r.name, r.email, r.reg_number, r.phone].some((f) => f.toLowerCase().includes(search)),
+      [r.name, r.email, r.reg_number, r.phone, r.transaction_id ?? ""].some((f) => f.toLowerCase().includes(search)),
     );
   }
   items.sort((a, b) => b.created_at.localeCompare(a.created_at));
@@ -423,6 +426,22 @@ route("PATCH", "/registrations/:id/approve", ({ db, token, params }) => {
     saveDb(db);
   }
   return publicReg(reg);
+});
+
+route("POST", "/registrations/bulk-approve", ({ db, token }) => {
+  requireRole(currentUser(db, token), "admin");
+  const ev = activeEvent(db);
+  let approved = 0;
+  for (const reg of db.registrations) {
+    if (reg.event_id !== ev.id || reg.status !== "PENDING") continue;
+    reg.status = "APPROVED";
+    reg.reject_reason = null;
+    reg.qr_token = reg.qr_token ?? randomId(24);
+    reg.updated_at = now();
+    approved++;
+  }
+  saveDb(db);
+  return { approved };
 });
 
 route("PATCH", "/registrations/:id/reject", ({ db, token, body, params }) => {
@@ -512,7 +531,7 @@ route("GET", "/admin/export", ({ db, token, query }) => {
     .filter((r) => r.event_id === activeEvent(db).id && (!status || r.status === status))
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
   const cols = [
-    "id", "name", "email", "reg_number", "year", "branch", "phone",
+    "id", "name", "email", "reg_number", "phone", "stay_type", "transaction_id",
     "status", "checked_in", "checked_in_at", "created_at",
   ] as const;
   const lines = [cols.join(","), ...regs.map((r) => cols.map((c) => csvCell(r[c])).join(","))];
@@ -560,7 +579,6 @@ const SAMPLE_PEOPLE = [
   "Rohan Pillai", "Nisha Reddy", "Dev Malhotra", "Kavya Shah", "Yash Chauhan", "Riya Banerjee",
   "Krish Agarwal", "Pooja Sinha", "Neel Kapoor", "Zara Qureshi", "Om Tiwari", "Myra Fernandes",
 ];
-const SAMPLE_BRANCHES = ["CSE", "CSE (AI & ML)", "CSE (Data Science)", "ECE", "CSE (Cyber Security)", "Mechanical"];
 const SAMPLE_REJECT_REASONS = [
   "Screenshot doesn't show the transaction ID.",
   "Amount paid is less than the entry fee.",
@@ -595,7 +613,7 @@ async function sampleScreenshot(name: string, amount: number, ref: string): Prom
   g.font = "24px system-ui, sans-serif";
   g.fillStyle = "#555";
   g.fillText(`From ${name}`, 270, 510);
-  g.fillText("To dsc@upi", 270, 548);
+  g.fillText("To DSC, VIT Bhopal", 270, 548);
   g.fillText(`UPI ref ${ref}`, 270, 620);
   g.fillStyle = "#c8321f";
   g.font = "700 26px system-ui, sans-serif";
@@ -630,8 +648,8 @@ route("POST", "/mock/sample-registrations", async ({ db, token, body }) => {
       name,
       email,
       reg_number: `2${2 + (i % 4)}B${["CE", "AI", "DS", "EC"][i % 4]}1${String(1000 + i * 37).slice(-4)}`,
-      year: 4 - (i % 4),
-      branch: SAMPLE_BRANCHES[i % SAMPLE_BRANCHES.length],
+      stay_type: i % 3 === 0 ? "DAY_SCHOLAR" : "HOSTELLER",
+      transaction_id: ref,
       phone: `9${String(812345670 + i * 104729).slice(0, 9)}`,
       payment_s3_key: key,
       status,
