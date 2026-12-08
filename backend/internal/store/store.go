@@ -107,12 +107,14 @@ func (s *Store) ListStaff(ctx context.Context) ([]models.Volunteer, error) {
 }
 
 // AddStaff gives an email a staff role. It works before the person has ever
-// signed in: the role is waiting for them on first login.
+// signed in, and allows upgrading an existing Volunteer to an Admin.
 func (s *Store) AddStaff(ctx context.Context, email, name, role string) (*models.Volunteer, error) {
 	var v models.Volunteer
 	err := s.db.QueryRow(ctx, `
 		INSERT INTO users (email, name, role) VALUES ($1, $2, $3)
-		ON CONFLICT (email) DO UPDATE SET role = EXCLUDED.role WHERE users.role = 'student'
+		ON CONFLICT (email) DO UPDATE SET role = EXCLUDED.role
+		WHERE users.role = 'student'
+		   OR (users.role = 'volunteer' AND EXCLUDED.role = 'admin')
 		RETURNING id::text, email, name, role, created_at`, email, name, role).
 		Scan(&v.ID, &v.Email, &v.Name, &v.Role, &v.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -191,13 +193,15 @@ func (s *Store) DeleteUpload(ctx context.Context, key string) error {
 
 // ---------- Registrations ----------
 
-const regCols = `id::text, user_id::text, event_id::text, name, email, reg_number, year, branch, phone,
-	payment_s3_key, status, reject_reason, qr_token, checked_in, checked_in_at, created_at, updated_at`
+const regCols = `id::text, user_id::text, event_id::text, name, email, reg_number, phone,
+	stay_type, transaction_id, payment_s3_key, status, reject_reason, qr_token,
+	checked_in, checked_in_at, created_at, updated_at`
 
 func scanReg(row pgx.Row) (*models.Registration, error) {
 	var r models.Registration
-	err := row.Scan(&r.ID, &r.UserID, &r.EventID, &r.Name, &r.Email, &r.RegNumber, &r.Year, &r.Branch, &r.Phone,
-		&r.PaymentS3Key, &r.Status, &r.RejectReason, &r.QRToken, &r.CheckedIn, &r.CheckedInAt, &r.CreatedAt, &r.UpdatedAt)
+	err := row.Scan(&r.ID, &r.UserID, &r.EventID, &r.Name, &r.Email, &r.RegNumber, &r.Phone,
+		&r.StayType, &r.TransactionID, &r.PaymentS3Key,
+		&r.Status, &r.RejectReason, &r.QRToken, &r.CheckedIn, &r.CheckedInAt, &r.CreatedAt, &r.UpdatedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrNotFound
@@ -218,8 +222,8 @@ func (s *Store) RegistrationByUser(ctx context.Context, userID, eventID string) 
 
 type NewRegistration struct {
 	UserID, EventID, Name, Email, RegNumber string
-	Year                                    int
-	Branch, Phone, PaymentKey               string
+	Phone, PaymentKey                       string
+	StayType, TransactionID                 string
 }
 
 // SubmitRegistration inserts a registration, or replaces the student's earlier
@@ -242,10 +246,13 @@ func (s *Store) SubmitRegistration(ctx context.Context, in NewRegistration) (*mo
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		reg, err = scanReg(tx.QueryRow(ctx, `
-			INSERT INTO registrations (user_id, event_id, name, email, reg_number, year, branch, phone, payment_s3_key)
+			INSERT INTO registrations
+				(user_id, event_id, name, email, reg_number, phone,
+				 stay_type, transaction_id, payment_s3_key)
 			VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9)
 			RETURNING `+regCols,
-			in.UserID, in.EventID, in.Name, in.Email, in.RegNumber, in.Year, in.Branch, in.Phone, in.PaymentKey))
+			in.UserID, in.EventID, in.Name, in.Email, in.RegNumber, in.Phone,
+			in.StayType, in.TransactionID, in.PaymentKey))
 	case err != nil:
 		return nil, "", err
 	default:
@@ -257,11 +264,13 @@ func (s *Store) SubmitRegistration(ctx context.Context, in NewRegistration) (*mo
 		}
 		reg, err = scanReg(tx.QueryRow(ctx, `
 			UPDATE registrations SET
-				name=$2, reg_number=$3, year=$4, branch=$5, phone=$6, payment_s3_key=$7,
+				name=$2, reg_number=$3, phone=$4,
+				stay_type=$5, transaction_id=$6, payment_s3_key=$7,
 				status='PENDING', reject_reason=NULL, qr_token=NULL,
 				checked_in=false, checked_in_at=NULL, updated_at=now()
 			WHERE id = $1::uuid RETURNING `+regCols,
-			existingID, in.Name, in.RegNumber, in.Year, in.Branch, in.Phone, in.PaymentKey))
+			existingID, in.Name, in.RegNumber, in.Phone,
+			in.StayType, in.TransactionID, in.PaymentKey))
 	}
 	if err != nil {
 		switch constraintOf(err) {
@@ -283,6 +292,26 @@ func (s *Store) SubmitRegistration(ctx context.Context, in NewRegistration) (*mo
 	}
 	return reg, oldKey, nil
 }
+
+
+// BulkApprove approves every PENDING registration for an event in one
+// statement. A QR token is generated for each row that doesn't already have
+// one, so bulk-approved tickets are indistinguishable from individually
+// approved ones. Returns the number of rows approved.
+func (s *Store) BulkApprove(ctx context.Context, eventID string) (int64, error) {
+	tag, err := s.db.Exec(ctx, `
+		UPDATE registrations
+		SET status = 'APPROVED',
+		    reject_reason = NULL,
+		    qr_token = COALESCE(qr_token, gen_random_uuid()::text),
+		    updated_at = now()
+		WHERE event_id = $1::uuid AND status = 'PENDING'`, eventID)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
+}
+
 
 type RegFilter struct {
 	EventID   string
@@ -309,7 +338,7 @@ func (f RegFilter) where() (string, []any) {
 		add("checked_in = ?", *f.CheckedIn)
 	}
 	if f.Search != "" {
-		add("(name ILIKE ? OR email ILIKE ? OR reg_number ILIKE ? OR phone ILIKE ?)",
+		add("(name ILIKE ? OR email ILIKE ? OR reg_number ILIKE ? OR phone ILIKE ? OR transaction_id ILIKE ?)",
 			"%"+likeEscaper.Replace(f.Search)+"%")
 	}
 	return strings.Join(conds, " AND "), args
@@ -436,4 +465,3 @@ func NameFromEmail(email string) string {
 	}
 	return strings.Join(words, " ")
 }
-

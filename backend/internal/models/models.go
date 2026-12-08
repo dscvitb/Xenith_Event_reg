@@ -34,23 +34,23 @@ type Event struct {
 }
 
 type Registration struct {
-	ID           string     `json:"id"`
-	UserID       string     `json:"user_id"`
-	EventID      string     `json:"event_id"`
-	Name         string     `json:"name"`
-	Email        string     `json:"email"`
-	RegNumber    string     `json:"reg_number"`
-	Year         int        `json:"year"`
-	Branch       string     `json:"branch"`
-	Phone        string     `json:"phone"`
-	PaymentS3Key string     `json:"payment_s3_key"`
-	Status       string     `json:"status"`
-	RejectReason *string    `json:"reject_reason"`
-	QRToken      *string    `json:"-"` // only ever exposed through GET /qr/me
-	CheckedIn    bool       `json:"checked_in"`
-	CheckedInAt  *time.Time `json:"checked_in_at"`
-	CreatedAt    time.Time  `json:"created_at"`
-	UpdatedAt    time.Time  `json:"updated_at"`
+	ID            string     `json:"id"`
+	UserID        string     `json:"user_id"`
+	EventID       string     `json:"event_id"`
+	Name          string     `json:"name"`
+	Email         string     `json:"email"`
+	RegNumber     string     `json:"reg_number"`
+	Phone         string     `json:"phone"`
+	StayType      string     `json:"stay_type"`
+	TransactionID string     `json:"transaction_id"`
+	PaymentS3Key  string     `json:"payment_s3_key"`
+	Status        string     `json:"status"`
+	RejectReason  *string    `json:"reject_reason"`
+	QRToken       *string    `json:"-"` // only ever exposed through GET /qr/me
+	CheckedIn     bool       `json:"checked_in"`
+	CheckedInAt   *time.Time `json:"checked_in_at"`
+	CreatedAt     time.Time  `json:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at"`
 }
 
 type Volunteer struct {

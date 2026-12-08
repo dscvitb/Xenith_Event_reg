@@ -1,0 +1,2866 @@
+This file is a merged representation of the entire codebase, combined into a single document by Repomix.
+
+<file_summary>
+This section contains a summary of this file.
+
+<purpose>
+This file contains a packed representation of the entire repository's contents.
+It is designed to be easily consumable by AI systems for analysis, code review,
+or other automated processes.
+</purpose>
+
+<file_format>
+The content is organized as follows:
+1. This summary section
+2. Repository information
+3. Directory structure
+4. Repository files (if enabled)
+5. Multiple file entries, each consisting of:
+  - File path as an attribute
+  - Full contents of the file
+</file_format>
+
+<usage_guidelines>
+- This file should be treated as read-only. Any changes should be made to the
+  original repository files, not this packed version.
+- When processing this file, use the file path to distinguish
+  between different files in the repository.
+- Be aware that this file may contain sensitive information. Handle it with
+  the same level of security as you would the original repository.
+</usage_guidelines>
+
+<notes>
+- Some files may have been excluded based on .gitignore rules and Repomix's configuration
+- Binary files are not included in this packed representation. Please refer to the Repository Structure section for a complete list of file paths, including binary files
+- Files matching patterns in .gitignore are excluded
+- Files matching default ignore patterns are excluded
+- Files are sorted by Git change count (files with more changes are at the bottom)
+</notes>
+
+</file_summary>
+
+<directory_structure>
+cmd/
+  server/
+    main.go
+deploy/
+  iam-policy.json
+  s3-cors.json
+internal/
+  api/
+    admin.go
+    auth.go
+    events.go
+    middleware.go
+    payments.go
+    qr.go
+    registrations.go
+    server.go
+    util.go
+  auth/
+    firebase.go
+    session.go
+  config/
+    config.go
+  db/
+    migrations/
+      001_init.sql
+      002_stay_type_txn.sql
+      003_drop_year_branch.sql
+    db.go
+  httpx/
+    httpx.go
+  models/
+    models.go
+  storage/
+    s3.go
+  store/
+    store.go
+.gitignore
+docker-compose.yml
+Dockerfile
+go.mod
+Makefile
+README.md
+</directory_structure>
+
+<files>
+This section contains the contents of the repository's files.
+
+<file path="cmd/server/main.go">
+package main
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/joho/godotenv"
+
+	"github.com/dsc-vitb/xenith-backend/internal/api"
+	"github.com/dsc-vitb/xenith-backend/internal/auth"
+	"github.com/dsc-vitb/xenith-backend/internal/config"
+	"github.com/dsc-vitb/xenith-backend/internal/db"
+	"github.com/dsc-vitb/xenith-backend/internal/storage"
+	"github.com/dsc-vitb/xenith-backend/internal/store"
+)
+
+func main() {
+	// Load .env if it exists (local dev). Real environment variables still win,
+	// so on AWS, where there is no .env file, nothing changes.
+	_ = godotenv.Load()
+
+	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	if err := run(log); err != nil {
+		log.Error("fatal", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run(log *slog.Logger) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	pool, err := db.Connect(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+
+	if err := db.Migrate(ctx, pool); err != nil {
+		return err
+	}
+	log.Info("database ready")
+
+	st := store.New(pool)
+	if err := st.EnsureAdmins(ctx, cfg.BootstrapAdmins); err != nil {
+		return err
+	}
+
+	files, err := storage.New(ctx, cfg.AWSRegion, cfg.S3Bucket)
+	if err != nil {
+		return err
+	}
+
+	var fb *auth.FirebaseVerifier
+	if cfg.FirebaseProjectID != "" {
+		fb = auth.NewFirebaseVerifier(cfg.FirebaseProjectID)
+	} else {
+		log.Warn("FIREBASE_PROJECT_ID is empty: only demo tokens can sign in")
+	}
+
+	srv := api.New(cfg, log, st, auth.NewSessions(cfg.JWTSecret, cfg.SessionTTL), fb, files)
+
+	httpSrv := &http.Server{
+		Addr:              ":" + cfg.Port,
+		Handler:           srv.Router(),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		log.Info("listening", "addr", httpSrv.Addr, "env", cfg.Env)
+		errCh <- httpSrv.ListenAndServe()
+	}()
+
+	select {
+	case err := <-errCh:
+		if !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+	case <-ctx.Done():
+		log.Info("shutting down")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		return httpSrv.Shutdown(shutdownCtx)
+	}
+	return nil
+}
+</file>
+
+<file path="deploy/iam-policy.json">
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "XenithPaymentScreenshots",
+      "Effect": "Allow",
+      "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
+      "Resource": "arn:aws:s3:::YOUR-BUCKET/payments/*"
+    }
+  ]
+}
+</file>
+
+<file path="deploy/s3-cors.json">
+[
+  {
+    "AllowedOrigins": [
+      "http://localhost:3000",
+      "http://127.0.0.1:3000",
+      "https://your-production-domain.com"
+    ],
+    "AllowedMethods": ["PUT", "GET", "HEAD"],
+    "AllowedHeaders": ["*"],
+    "ExposeHeaders": ["ETag"],
+    "MaxAgeSeconds": 3000
+  }
+]
+</file>
+
+<file path="internal/api/admin.go">
+package api
+
+import (
+	"encoding/csv"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/dsc-vitb/xenith-backend/internal/httpx"
+	"github.com/dsc-vitb/xenith-backend/internal/models"
+	"github.com/dsc-vitb/xenith-backend/internal/store"
+)
+
+func (s *Server) adminStats(w http.ResponseWriter, r *http.Request) error {
+	ev, err := s.store.CurrentEvent(r.Context())
+	if err != nil {
+		return err
+	}
+	st, err := s.store.AdminStats(r.Context(), ev.ID)
+	if err != nil {
+		return err
+	}
+	httpx.JSON(w, http.StatusOK, st)
+	return nil
+}
+
+// csvSafe stops spreadsheet formula injection from user-typed fields.
+func csvSafe(v string) string {
+	if v != "" && strings.ContainsRune("=+-@\t\r", rune(v[0])) {
+		return "'" + v
+	}
+	return v
+}
+
+func fmtTime(t *time.Time) string {
+	if t == nil {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339)
+}
+
+func (s *Server) exportCSV(w http.ResponseWriter, r *http.Request) error {
+	ev, err := s.store.CurrentEvent(r.Context())
+	if err != nil {
+		return err
+	}
+	f := store.RegFilter{EventID: ev.ID}
+	switch st := r.URL.Query().Get("status"); st {
+	case "", "ALL":
+	case models.StatusPending, models.StatusApproved, models.StatusRejected:
+		f.Status = st
+	default:
+		return httpx.Validation(map[string]string{"status": "Unknown status."})
+	}
+	regs, _, err := s.store.ListRegistrations(r.Context(), f)
+	if err != nil {
+		return err
+	}
+
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="xenith-registrations.csv"`)
+	cw := csv.NewWriter(w)
+	cw.UseCRLF = true
+	_ = cw.Write([]string{"id", "name", "email", "reg_number", "phone",
+		"stay_type", "transaction_id",
+		"status", "checked_in", "checked_in_at", "created_at"})
+	for _, g := range regs {
+		_ = cw.Write([]string{
+			g.ID, csvSafe(g.Name), g.Email, g.RegNumber, g.Phone,
+			g.StayType, csvSafe(g.TransactionID),
+			g.Status, strconv.FormatBool(g.CheckedIn), fmtTime(g.CheckedInAt), g.CreatedAt.UTC().Format(time.RFC3339),
+		})
+	}
+	cw.Flush()
+	return cw.Error()
+}
+
+func (s *Server) listStaff(w http.ResponseWriter, r *http.Request) error {
+	list, err := s.store.ListStaff(r.Context())
+	if err != nil {
+		return err
+	}
+	httpx.JSON(w, http.StatusOK, list)
+	return nil
+}
+
+func (s *Server) addStaff(w http.ResponseWriter, r *http.Request) error {
+	var body struct {
+		Email string `json:"email"`
+		Role  string `json:"role"`
+	}
+	if err := httpx.Decode(r, &body); err != nil {
+		return err
+	}
+	email := strings.ToLower(strings.TrimSpace(body.Email))
+	if !s.isCollegeEmail(email) {
+		return httpx.NewError(http.StatusBadRequest, httpx.CodeInvalidDomain, "Must be an @"+s.cfg.CollegeDomain+" email.")
+	}
+	role := models.RoleVolunteer
+	if body.Role == models.RoleAdmin {
+		role = models.RoleAdmin
+	}
+	v, err := s.store.AddStaff(r.Context(), email, store.NameFromEmail(email), role)
+	if errors.Is(err, store.ErrAlreadyStaff) {
+		return httpx.NewError(http.StatusConflict, httpx.CodeInvalidState, email+" is already on the staff.")
+	}
+	if err != nil {
+		return err
+	}
+	httpx.JSON(w, http.StatusCreated, v)
+	return nil
+}
+
+func (s *Server) removeStaff(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	if id == userFrom(r).ID {
+		return httpx.NewError(http.StatusConflict, httpx.CodeInvalidState, "You can't remove yourself.")
+	}
+	if err := s.store.RemoveStaff(r.Context(), id); err != nil {
+		return notFoundOr(err, "Staff member not found.")
+	}
+	httpx.NoContent(w)
+	return nil
+}
+
+
+func (s *Server) bulkApprove(w http.ResponseWriter, r *http.Request) error {
+	ev, err := s.store.CurrentEvent(r.Context())
+	if err != nil {
+		return err
+	}
+	n, err := s.store.BulkApprove(r.Context(), ev.ID)
+	if err != nil {
+		return err
+	}
+	s.log.Info("registrations.bulk_approve",
+		"event_id", ev.ID, "count", n, "admin", userFrom(r).Email)
+	httpx.JSON(w, http.StatusOK, map[string]any{"approved": n})
+	return nil
+}
+</file>
+
+<file path="internal/api/auth.go">
+package api
+
+import (
+	"context"
+	"net/http"
+	"slices"
+	"strings"
+
+	"github.com/dsc-vitb/xenith-backend/internal/httpx"
+	"github.com/dsc-vitb/xenith-backend/internal/store"
+)
+
+type identity struct{ uid, email, name, picture string }
+
+// resolveIdentity verifies the id_token the frontend got from Firebase Google
+// sign-in. "demo:<email>" tokens are only honoured when AUTH_ALLOW_DEMO=true.
+func (s *Server) resolveIdentity(ctx context.Context, token string) (*identity, error) {
+	token = strings.TrimSpace(token)
+	unauth := func(msg string) error {
+		return httpx.NewError(http.StatusUnauthorized, httpx.CodeUnauthorized, msg)
+	}
+	if token == "" {
+		return nil, unauth("Missing sign-in token.")
+	}
+
+	if email, ok := strings.CutPrefix(token, "demo:"); ok {
+		if !s.cfg.AllowDemoAuth {
+			return nil, unauth("Invalid sign-in token.")
+		}
+		email = strings.ToLower(strings.TrimSpace(email))
+		return &identity{email: email, name: store.NameFromEmail(email)}, nil
+	}
+
+	if s.fb == nil {
+		return nil, unauth("Google sign-in is not configured on the server.")
+	}
+	fi, err := s.fb.Verify(ctx, token)
+	if err != nil {
+		s.log.Warn("firebase token rejected", "err", err)
+		return nil, unauth("Couldn't verify your Google sign-in. Please try again.")
+	}
+	if !fi.EmailVerified {
+		return nil, unauth("Your Google email isn't verified.")
+	}
+	name := fi.Name
+	if name == "" {
+		name = store.NameFromEmail(fi.Email)
+	}
+	return &identity{uid: fi.UID, email: fi.Email, name: name, picture: fi.Picture}, nil
+}
+
+func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
+	var body struct {
+		IDToken string `json:"id_token"`
+	}
+	if err := httpx.Decode(r, &body); err != nil {
+		return err
+	}
+	id, err := s.resolveIdentity(r.Context(), body.IDToken)
+	if err != nil {
+		return err
+	}
+	if !s.isCollegeEmail(id.email) {
+		return httpx.NewError(http.StatusForbidden, httpx.CodeInvalidDomain,
+			"Please sign in with your @"+s.cfg.CollegeDomain+" Google account.")
+	}
+
+	isBootstrapAdmin := slices.Contains(s.cfg.BootstrapAdmins, id.email)
+	user, err := s.store.UpsertLogin(r.Context(), id.email, id.name, id.picture, id.uid, isBootstrapAdmin)
+	if err != nil {
+		return err
+	}
+	token, err := s.sessions.Issue(user.ID)
+	if err != nil {
+		return err
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"token": token, "user": user})
+	return nil
+}
+
+func (s *Server) me(w http.ResponseWriter, r *http.Request) error {
+	httpx.JSON(w, http.StatusOK, userFrom(r))
+	return nil
+}
+
+// Sessions are stateless JWTs, so logout is the client discarding its token.
+func (s *Server) logout(w http.ResponseWriter, _ *http.Request) error {
+	httpx.NoContent(w)
+	return nil
+}
+</file>
+
+<file path="internal/api/events.go">
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"math"
+	"net/http"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/dsc-vitb/xenith-backend/internal/httpx"
+	"github.com/dsc-vitb/xenith-backend/internal/store"
+)
+
+func (s *Server) currentEvent(w http.ResponseWriter, r *http.Request) error {
+	ev, err := s.store.CurrentEvent(r.Context())
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return httpx.NotFound("No event is set up yet.")
+		}
+		return err
+	}
+	httpx.JSON(w, http.StatusOK, ev)
+	return nil
+}
+
+// updateEvent applies a partial update: only the keys present in the body change.
+func (s *Server) updateEvent(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	var raw map[string]json.RawMessage
+	if err := httpx.Decode(r, &raw); err != nil {
+		return err
+	}
+	ev, err := s.store.EventByID(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return httpx.NotFound("Event not found.")
+		}
+		return err
+	}
+
+	errs := map[string]string{}
+
+	str := func(key string, max int, required bool, msg string) (string, bool) {
+		v, ok := raw[key]
+		if !ok {
+			return "", false
+		}
+		var sv string
+		if json.Unmarshal(v, &sv) != nil {
+			errs[key] = msg
+			return "", false
+		}
+		sv = strings.TrimSpace(sv)
+		if (required && sv == "") || utf8.RuneCountInString(sv) > max {
+			errs[key] = msg
+			return "", false
+		}
+		return sv, true
+	}
+	optional := func(key string, max int) (*string, bool) {
+		v, ok := raw[key]
+		if !ok {
+			return nil, false
+		}
+		if string(v) == "null" {
+			return nil, true
+		}
+		sv, ok := str(key, max, false, "Too long (max "+itoa(max)+" characters).")
+		if !ok {
+			return nil, false
+		}
+		if sv == "" {
+			return nil, true
+		}
+		return &sv, true
+	}
+
+	if v, ok := str("name", 80, true, "The event needs a name (max 80 characters)."); ok {
+		ev.Name = v
+	}
+	if v, ok := str("venue", 120, true, "Where is it happening? (max 120 characters)"); ok {
+		ev.Venue = v
+	}
+	if v, ok := str("date", 40, true, "Pick a date and start time."); ok {
+		t, perr := time.Parse(time.RFC3339, v)
+		if perr != nil {
+			errs["date"] = "Pick a date and start time."
+		} else {
+			ev.Date = t
+		}
+	}
+	if v, ok := raw["price"]; ok {
+		var f float64
+		if json.Unmarshal(v, &f) != nil || f < 0 || f > 1_000_000 || f != math.Trunc(f) {
+			errs["price"] = "Whole rupees, 0 or more (0 makes it free)."
+		} else {
+			ev.Price = int(f)
+		}
+	}
+	if v, ok := optional("description", 1000); ok {
+		ev.Description = v
+	}
+	if v, ok := optional("payment_info", 500); ok {
+		ev.PaymentInfo = v
+	}
+
+	if len(errs) > 0 {
+		return httpx.Validation(errs)
+	}
+	saved, err := s.store.SaveEvent(r.Context(), ev)
+	if err != nil {
+		return err
+	}
+	httpx.JSON(w, http.StatusOK, saved)
+	return nil
+}
+
+func (s *Server) setRegistration(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	var body struct {
+		RegistrationOpen *bool `json:"registration_open"`
+	}
+	if err := httpx.Decode(r, &body); err != nil {
+		return err
+	}
+	if body.RegistrationOpen == nil {
+		return httpx.NewError(http.StatusBadRequest, httpx.CodeValidation, "registration_open is required.")
+	}
+	ev, err := s.store.SetRegistrationOpen(r.Context(), id, *body.RegistrationOpen)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return httpx.NotFound("Event not found.")
+		}
+		return err
+	}
+	httpx.JSON(w, http.StatusOK, ev)
+	return nil
+}
+
+func itoa(n int) string {
+	b, _ := json.Marshal(n)
+	return string(b)
+}
+</file>
+
+<file path="internal/api/middleware.go">
+package api
+
+import (
+	"context"
+	"net/http"
+	"slices"
+	"strings"
+
+	"github.com/dsc-vitb/xenith-backend/internal/httpx"
+	"github.com/dsc-vitb/xenith-backend/internal/models"
+	"github.com/dsc-vitb/xenith-backend/internal/store"
+)
+
+type ctxKey struct{}
+
+func userFrom(r *http.Request) *models.User {
+	u, _ := r.Context().Value(ctxKey{}).(*models.User)
+	return u
+}
+
+// authenticate checks the Bearer session token and loads the user from the
+// database on every request, so a role change or removal applies immediately.
+func (s *Server) authenticate(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !ok || raw == "" {
+			httpx.WriteError(w, httpx.NewError(http.StatusUnauthorized, httpx.CodeUnauthorized, "Please sign in."))
+			return
+		}
+		uid, err := s.sessions.Parse(raw)
+		if err != nil {
+			httpx.WriteError(w, httpx.NewError(http.StatusUnauthorized, httpx.CodeUnauthorized, "Your session has expired. Please sign in again."))
+			return
+		}
+		user, err := s.store.UserByID(r.Context(), uid)
+		if err != nil {
+			if err == store.ErrNotFound {
+				httpx.WriteError(w, httpx.NewError(http.StatusUnauthorized, httpx.CodeUnauthorized, "Your session has expired. Please sign in again."))
+				return
+			}
+			s.log.Error("load user", "err", err)
+			httpx.WriteError(w, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "Something went wrong."))
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, user)))
+	})
+}
+
+func (s *Server) requireRole(roles ...string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			u := userFrom(r)
+			if u == nil || !slices.Contains(roles, u.Role) {
+				httpx.WriteError(w, httpx.NewError(http.StatusForbidden, httpx.CodeForbidden, "You don't have access to this."))
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+</file>
+
+<file path="internal/api/payments.go">
+package api
+
+import (
+	"errors"
+	"net/http"
+	"net/url"
+
+	"github.com/dsc-vitb/xenith-backend/internal/httpx"
+	"github.com/dsc-vitb/xenith-backend/internal/store"
+)
+
+// uploadURL hands the browser a presigned S3 PUT URL for a JPG/PNG up to 5 MB.
+func (s *Server) uploadURL(w http.ResponseWriter, r *http.Request) error {
+	u := userFrom(r)
+	var body struct {
+		FileName    string `json:"file_name"`
+		ContentType string `json:"content_type"`
+		Size        int64  `json:"size"`
+	}
+	if err := httpx.Decode(r, &body); err != nil {
+		return err
+	}
+	if body.ContentType != "image/jpeg" && body.ContentType != "image/png" {
+		return httpx.NewError(http.StatusBadRequest, httpx.CodeValidation, "Only JPG or PNG images are allowed.")
+	}
+	if body.Size <= 0 || body.Size > s.cfg.MaxUploadBytes {
+		return httpx.NewError(http.StatusBadRequest, httpx.CodeValidation, "File must be under 5 MB.")
+	}
+
+	ev, err := s.store.CurrentEvent(r.Context())
+	if err != nil {
+		return err
+	}
+	key := "payments/" + ev.ID + "/" + u.ID + "/" + randomHex(8) + "." + extFor(body.ContentType)
+
+	presignedURL, err := s.files.PresignPut(r.Context(), key, s.cfg.UploadURLTTL)
+	if err != nil {
+		return err
+	}
+
+	// Diagnostic: signed_host and signed_credential_scope are the two facts
+	// that decide whether a browser can use this URL. If the host is not the
+	// region-correct S3 endpoint, or the scope does not end in
+	// /<region>/s3/aws4_request, the PUT will 403 regardless of CORS.
+	if signed, perr := url.Parse(presignedURL); perr == nil {
+		s.log.Info("presign.upload",
+			"bucket", s.cfg.S3Bucket,
+			"region", s.cfg.AWSRegion,
+			"key", key,
+			"signed_scheme", signed.Scheme,
+			"signed_host", signed.Host,
+			"signed_has_signature", signed.Query().Get("X-Amz-Signature") != "",
+			"signed_credential_scope", signed.Query().Get("X-Amz-Credential"),
+			"method", "PUT",
+			"ttl_seconds", int(s.cfg.UploadURLTTL.Seconds()),
+		)
+	}
+
+	if err := s.store.RecordUpload(r.Context(), key, u.ID, body.ContentType, body.Size); err != nil {
+		return err
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{
+		"upload_url": presignedURL,
+		"key":        key,
+		"expires_in": int(s.cfg.UploadURLTTL.Seconds()),
+	})
+	return nil
+}
+
+// viewURL (admin) returns a 60-second presigned GET URL for a registration's screenshot.
+func (s *Server) viewURL(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	reg, err := s.store.RegistrationByID(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return httpx.NotFound("Registration not found.")
+		}
+		return err
+	}
+	url, err := s.files.PresignGet(r.Context(), reg.PaymentS3Key, s.cfg.ViewURLTTL)
+	if err != nil {
+		return err
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"url": url, "expires_in": int(s.cfg.ViewURLTTL.Seconds())})
+	return nil
+}
+</file>
+
+<file path="internal/api/qr.go">
+package api
+
+import (
+	"encoding/base64"
+	"errors"
+	"net/http"
+	"strings"
+
+	qrcode "github.com/skip2/go-qrcode"
+
+	"github.com/dsc-vitb/xenith-backend/internal/httpx"
+	"github.com/dsc-vitb/xenith-backend/internal/models"
+	"github.com/dsc-vitb/xenith-backend/internal/store"
+)
+
+// myQR returns the student's ticket: the token and a ready-to-show PNG data URL.
+func (s *Server) myQR(w http.ResponseWriter, r *http.Request) error {
+	ev, err := s.store.CurrentEvent(r.Context())
+	if err != nil {
+		return err
+	}
+	reg, err := s.store.RegistrationByUser(r.Context(), userFrom(r).ID, ev.ID)
+	if err != nil {
+		return notFoundOr(err, "No registration yet.")
+	}
+	if reg.Status != models.StatusApproved || reg.QRToken == nil {
+		return httpx.NewError(http.StatusForbidden, httpx.CodeNotApproved, "Your QR appears once you're approved.")
+	}
+	png, err := qrcode.Encode(*reg.QRToken, qrcode.Medium, 512)
+	if err != nil {
+		return err
+	}
+	httpx.JSON(w, http.StatusOK, map[string]string{
+		"qr_token": *reg.QRToken,
+		"image":    "data:image/png;base64," + base64.StdEncoding.EncodeToString(png),
+	})
+	return nil
+}
+
+// scan checks a ticket in. Errors carry the registration in details so the
+// scanner can show who it was (INVALID_QR / NOT_APPROVED / ALREADY_CHECKED_IN).
+func (s *Server) scan(w http.ResponseWriter, r *http.Request) error {
+	var body struct {
+		QRToken string `json:"qr_token"`
+	}
+	if err := httpx.Decode(r, &body); err != nil {
+		return err
+	}
+	token := strings.TrimSpace(body.QRToken)
+	if token == "" || len(token) > 200 {
+		return httpx.NewError(http.StatusNotFound, httpx.CodeInvalidQR, "Invalid QR code.")
+	}
+
+	reg, err := s.store.CheckIn(r.Context(), token)
+	switch {
+	case errors.Is(err, store.ErrInvalidQR):
+		return httpx.NewError(http.StatusNotFound, httpx.CodeInvalidQR, "Invalid QR code.")
+	case errors.Is(err, store.ErrNotApproved):
+		return httpx.NewError(http.StatusConflict, httpx.CodeNotApproved, "This registration is not approved.").
+			WithDetails(map[string]any{"registration": reg})
+	case errors.Is(err, store.ErrCheckedIn):
+		return httpx.NewError(http.StatusConflict, httpx.CodeAlreadyCheckedIn, "Already checked in.").
+			WithDetails(map[string]any{"registration": reg, "checked_in_at": reg.CheckedInAt})
+	case err != nil:
+		return err
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"registration": reg, "checked_in_at": reg.CheckedInAt})
+	return nil
+}
+
+func (s *Server) scanStats(w http.ResponseWriter, r *http.Request) error {
+	ev, err := s.store.CurrentEvent(r.Context())
+	if err != nil {
+		return err
+	}
+	st, err := s.store.AdminStats(r.Context(), ev.ID)
+	if err != nil {
+		return err
+	}
+	httpx.JSON(w, http.StatusOK, map[string]int{"checked_in": st.CheckedIn, "approved": st.Approved})
+	return nil
+}
+</file>
+
+<file path="internal/api/registrations.go">
+package api
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/dsc-vitb/xenith-backend/internal/httpx"
+	"github.com/dsc-vitb/xenith-backend/internal/models"
+	"github.com/dsc-vitb/xenith-backend/internal/store"
+)
+
+func (s *Server) createRegistration(w http.ResponseWriter, r *http.Request) error {
+	u := userFrom(r)
+	ctx := r.Context()
+
+	ev, err := s.store.CurrentEvent(ctx)
+	if err != nil {
+		return err
+	}
+	if !ev.RegistrationOpen {
+		return httpx.NewError(http.StatusForbidden, httpx.CodeRegistrationClosed, "Registration is closed.")
+	}
+
+	var in struct {
+		Name          string `json:"name"`
+		RegNumber     string `json:"reg_number"`
+		Phone         string `json:"phone"`
+		StayType      string `json:"stay_type"`
+		TransactionID string `json:"transaction_id"`
+		PaymentS3Key  string `json:"payment_s3_key"`
+	}
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+
+	errs := map[string]string{}
+	if m := validName(in.Name); m != "" {
+		errs["name"] = m
+	}
+	reg := normalizeRegNumber(in.RegNumber)
+	switch {
+	case reg == "":
+		errs["reg_number"] = "Enter your registration number."
+	case !regNumberRe.MatchString(reg):
+		errs["reg_number"] = "Use the format 23BCE10123."
+	}
+	phone := normalizePhone(in.Phone)
+	switch {
+	case phone == "":
+		errs["phone"] = "Enter your phone number."
+	case !phoneRe.MatchString(phone):
+		errs["phone"] = "Enter a 10-digit mobile number."
+	}
+	if in.StayType != "HOSTELLER" && in.StayType != "DAY_SCHOLAR" {
+		errs["stay_type"] = "Select hosteller or day scholar."
+	}
+	txn := strings.TrimSpace(in.TransactionID)
+	switch {
+	case txn == "":
+		errs["transaction_id"] = "Enter the UPI transaction ID."
+	case len(txn) < 6 || len(txn) > 40:
+		errs["transaction_id"] = "Use the alphanumeric ID from your UPI app (6–40 characters)."
+	}
+
+	// The screenshot must be one this user was given an upload URL for,
+	// and it must really be in the bucket, as an image, within the size limit.
+	if in.PaymentS3Key == "" {
+		errs["payment_s3_key"] = "Upload your payment screenshot."
+	} else if owned, err := s.store.UploadOwnedBy(ctx, in.PaymentS3Key, u.ID); err != nil {
+		return err
+	} else if !owned {
+		errs["payment_s3_key"] = "Upload your payment screenshot."
+	} else if size, ct, herr := s.files.Head(ctx, in.PaymentS3Key); herr != nil {
+		errs["payment_s3_key"] = "We couldn't find your screenshot. Please upload it again."
+	} else if size > s.cfg.MaxUploadBytes || (ct != "image/jpeg" && ct != "image/png") {
+		errs["payment_s3_key"] = "Screenshot must be a JPG or PNG under 5 MB."
+	}
+	if len(errs) > 0 {
+		return httpx.Validation(errs)
+	}
+
+	created, oldKey, err := s.store.SubmitRegistration(ctx, store.NewRegistration{
+		UserID:        u.ID,
+		EventID:       ev.ID,
+		Name:          strings.TrimSpace(in.Name),
+		Email:         u.Email,
+		RegNumber:     reg,
+		Phone:         phone,
+		StayType:      in.StayType,
+		TransactionID: txn,
+		PaymentKey:    in.PaymentS3Key,
+	})
+	switch {
+	case errors.Is(err, store.ErrAlreadyRegistered):
+		return httpx.NewError(http.StatusConflict, httpx.CodeAlreadyRegistered, "You have already registered for this event.")
+	case errors.Is(err, store.ErrDuplicateRegNumber):
+		return httpx.NewError(http.StatusConflict, httpx.CodeAlreadyRegistered, "This registration number is already registered.")
+	case errors.Is(err, store.ErrDuplicateScreenshot):
+		return httpx.Validation(map[string]string{"payment_s3_key": "Upload a new screenshot to resubmit."})
+	case err != nil:
+		return err
+	}
+
+	// Resubmission: the replaced screenshot is no longer needed.
+	if oldKey != "" && oldKey != created.PaymentS3Key {
+		if err := s.files.Delete(ctx, oldKey); err != nil {
+			s.log.Warn("delete old screenshot", "key", oldKey, "err", err)
+		}
+		_ = s.store.DeleteUpload(ctx, oldKey)
+	}
+	httpx.JSON(w, http.StatusCreated, created)
+	return nil
+}
+
+func (s *Server) myRegistration(w http.ResponseWriter, r *http.Request) error {
+	ev, err := s.store.CurrentEvent(r.Context())
+	if err != nil {
+		return err
+	}
+	reg, err := s.store.RegistrationByUser(r.Context(), userFrom(r).ID, ev.ID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return httpx.NotFound("No registration yet.")
+		}
+		return err
+	}
+	httpx.JSON(w, http.StatusOK, reg)
+	return nil
+}
+
+func (s *Server) listRegistrations(w http.ResponseWriter, r *http.Request) error {
+	ev, err := s.store.CurrentEvent(r.Context())
+	if err != nil {
+		return err
+	}
+	q := r.URL.Query()
+
+	f := store.RegFilter{EventID: ev.ID, Search: strings.TrimSpace(q.Get("search"))}
+	switch st := q.Get("status"); st {
+	case "", "ALL":
+	case models.StatusPending, models.StatusApproved, models.StatusRejected:
+		f.Status = st
+	default:
+		return httpx.Validation(map[string]string{"status": "Unknown status."})
+	}
+	switch q.Get("checked_in") {
+	case "true":
+		t := true
+		f.CheckedIn = &t
+	case "false":
+		t := false
+		f.CheckedIn = &t
+	}
+	f.Page = atoiClamp(q.Get("page"), 1, 1, 1_000_000)
+	f.PageSize = atoiClamp(q.Get("page_size"), 20, 1, 100)
+
+	items, total, err := s.store.ListRegistrations(r.Context(), f)
+	if err != nil {
+		return err
+	}
+	httpx.JSON(w, http.StatusOK, models.Paginated[models.Registration]{
+		Items: items, Total: total, Page: f.Page, PageSize: f.PageSize,
+	})
+	return nil
+}
+
+func (s *Server) getRegistration(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	reg, err := s.store.RegistrationByID(r.Context(), id)
+	if err != nil {
+		return notFoundOr(err, "Registration not found.")
+	}
+	httpx.JSON(w, http.StatusOK, reg)
+	return nil
+}
+
+func (s *Server) approve(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	reg, err := s.store.Approve(r.Context(), id, randomHex(24))
+	if err != nil {
+		return notFoundOr(err, "Registration not found.")
+	}
+	httpx.JSON(w, http.StatusOK, reg)
+	return nil
+}
+
+func (s *Server) reject(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	var body struct {
+		Reason string `json:"reason"`
+	}
+	if err := httpx.Decode(r, &body); err != nil {
+		return err
+	}
+	reason := strings.TrimSpace(body.Reason)
+	if reason == "" {
+		return httpx.NewError(http.StatusBadRequest, httpx.CodeValidation, "Give a reason for rejecting.")
+	}
+	if utf8.RuneCountInString(reason) > 300 {
+		return httpx.NewError(http.StatusBadRequest, httpx.CodeValidation, "Reason is too long (max 300 characters).")
+	}
+	reg, err := s.store.Reject(r.Context(), id, reason)
+	if errors.Is(err, store.ErrCheckedIn) {
+		return httpx.NewError(http.StatusConflict, httpx.CodeInvalidState, "Can't reject: this student has already checked in.")
+	}
+	if err != nil {
+		return notFoundOr(err, "Registration not found.")
+	}
+	httpx.JSON(w, http.StatusOK, reg)
+	return nil
+}
+
+func (s *Server) deleteRegistration(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	key, err := s.store.DeleteRegistration(r.Context(), id)
+	if err != nil {
+		return notFoundOr(err, "Registration not found.")
+	}
+	if err := s.files.Delete(r.Context(), key); err != nil {
+		s.log.Warn("delete screenshot", "key", key, "err", err)
+	}
+	_ = s.store.DeleteUpload(r.Context(), key)
+	httpx.NoContent(w)
+	return nil
+}
+
+func notFoundOr(err error, msg string) error {
+	if errors.Is(err, store.ErrNotFound) {
+		return httpx.NotFound(msg)
+	}
+	return err
+}
+
+func atoiClamp(v string, def, min, max int) int {
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		return def
+	}
+	return max2(min, min2(max, n))
+}
+
+func min2(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+func max2(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}
+</file>
+
+<file path="internal/api/server.go">
+package api
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"regexp"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+	"github.com/go-chi/cors"
+	"github.com/go-chi/httprate"
+
+	"github.com/dsc-vitb/xenith-backend/internal/auth"
+	"github.com/dsc-vitb/xenith-backend/internal/config"
+	"github.com/dsc-vitb/xenith-backend/internal/httpx"
+	"github.com/dsc-vitb/xenith-backend/internal/models"
+	"github.com/dsc-vitb/xenith-backend/internal/storage"
+	"github.com/dsc-vitb/xenith-backend/internal/store"
+)
+
+type Server struct {
+	cfg      *config.Config
+	log      *slog.Logger
+	store    *store.Store
+	sessions *auth.Sessions
+	fb       *auth.FirebaseVerifier // nil when only demo auth is enabled
+	files    *storage.S3
+}
+
+func New(cfg *config.Config, log *slog.Logger, st *store.Store, sessions *auth.Sessions, fb *auth.FirebaseVerifier, files *storage.S3) *Server {
+	return &Server{cfg: cfg, log: log, store: st, sessions: sessions, fb: fb, files: files}
+}
+
+func (s *Server) Router() http.Handler {
+	r := chi.NewRouter()
+
+	r.Use(middleware.RequestID)
+	if s.cfg.TrustProxy {
+		r.Use(middleware.RealIP) // behind an ALB / reverse proxy
+	}
+	r.Use(middleware.Recoverer)
+	r.Use(middleware.Timeout(30 * time.Second))
+	r.Use(cors.Handler(cors.Options{
+		AllowedOrigins:   s.cfg.AllowedOrigins,
+		AllowedMethods:   []string{"GET", "POST", "PATCH", "DELETE", "OPTIONS"},
+		AllowedHeaders:   []string{"Authorization", "Content-Type", "Accept"},
+		AllowCredentials: true,
+		MaxAge:           300,
+	}))
+	r.Use(s.accessLog)
+
+	h := func(f httpx.HandlerFunc) http.HandlerFunc { return httpx.Wrap(s.log, f) }
+	student := s.requireRole(models.RoleStudent)
+	staff := s.requireRole(models.RoleVolunteer, models.RoleAdmin)
+	admin := s.requireRole(models.RoleAdmin)
+
+	r.Get("/healthz", h(s.health))
+
+	// Public
+	r.With(httprate.LimitByIP(20, time.Minute)).Post("/auth/login", h(s.login))
+	r.Get("/events/current", h(s.currentEvent))
+
+	// Signed in
+	r.Group(func(r chi.Router) {
+		r.Use(s.authenticate)
+
+		r.Get("/auth/me", h(s.me))
+		r.Post("/auth/logout", h(s.logout))
+
+		r.With(httprate.LimitByIP(30, time.Minute)).Post("/payments/upload-url", h(s.uploadURL))
+
+		r.With(student).Post("/registrations", h(s.createRegistration))
+		r.Get("/registrations/me", h(s.myRegistration))
+		r.Get("/qr/me", h(s.myQR))
+
+		r.With(staff).Post("/scan", h(s.scan))
+		r.With(staff).Get("/scan/stats", h(s.scanStats))
+
+		// Admin only
+				
+		r.Group(func(r chi.Router) {
+			r.Use(admin)
+
+			r.Patch("/events/{id}", h(s.updateEvent))
+			r.Patch("/events/{id}/registration", h(s.setRegistration))
+
+			r.Get("/payments/{id}/view-url", h(s.viewURL))
+
+			r.Get("/registrations", h(s.listRegistrations))
+			r.Get("/registrations/{id}", h(s.getRegistration))
+			r.Patch("/registrations/{id}/approve", h(s.approve))
+			r.Patch("/registrations/{id}/reject", h(s.reject))
+			r.Delete("/registrations/{id}", h(s.deleteRegistration))
+			r.Post("/registrations/bulk-approve", h(s.bulkApprove)) // NEW
+
+			r.Get("/admin/stats", h(s.adminStats))
+			r.Get("/admin/export", h(s.exportCSV))
+			r.Get("/admin/volunteers", h(s.listStaff))
+			r.Post("/admin/volunteers", h(s.addStaff))
+			r.Delete("/admin/volunteers/{id}", h(s.removeStaff))
+		})
+	})
+
+	r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
+		httpx.WriteError(w, httpx.NotFound("Not found."))
+	})
+	r.MethodNotAllowed(func(w http.ResponseWriter, _ *http.Request) {
+		httpx.WriteError(w, httpx.NewError(http.StatusMethodNotAllowed, httpx.CodeNotFound, "Method not allowed."))
+	})
+	return r
+}
+
+func (s *Server) health(w http.ResponseWriter, r *http.Request) error {
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+	if err := s.store.Ping(ctx); err != nil {
+		return httpx.NewError(http.StatusServiceUnavailable, httpx.CodeInternal, "database unavailable")
+	}
+	httpx.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	return nil
+}
+
+var uuidRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
+// pathID returns the {id} URL param, or a 404 if it isn't a UUID.
+func pathID(r *http.Request) (string, error) {
+	id := chi.URLParam(r, "id")
+	if !uuidRe.MatchString(id) {
+		return "", httpx.NotFound("Not found.")
+	}
+	return id, nil
+}
+
+func (s *Server) accessLog(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+		next.ServeHTTP(ww, r)
+		if r.URL.Path == "/healthz" {
+			return
+		}
+		s.log.Info("request",
+			"method", r.Method, "path", r.URL.Path, "status", ww.Status(),
+			"ms", time.Since(start).Milliseconds(), "id", middleware.GetReqID(r.Context()))
+	})
+}
+</file>
+
+<file path="internal/api/util.go">
+package api
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"regexp"
+	"strings"
+	"unicode/utf8"
+)
+
+var (
+	regNumberRe = regexp.MustCompile(`^[0-9]{2}[A-Z]{2,4}[0-9]{4,6}$`)
+	phoneRe     = regexp.MustCompile(`^[6-9][0-9]{9}$`)
+	emailRe     = regexp.MustCompile(`^[^\s@]+@[^\s@]+\.[^\s@]+$`)
+)
+
+func randomHex(nBytes int) string {
+	b := make([]byte, nBytes)
+	if _, err := rand.Read(b); err != nil {
+		panic(err) // crypto/rand failing is unrecoverable
+	}
+	return hex.EncodeToString(b)
+}
+
+func normalizeRegNumber(v string) string {
+	return strings.ToUpper(strings.Join(strings.Fields(v), ""))
+}
+
+// normalizePhone strips spaces, dashes and a +91 / 91 / 0 prefix.
+func normalizePhone(v string) string {
+	v = strings.NewReplacer(" ", "", "-", "").Replace(v)
+	for _, p := range []string{"+91", "91", "0"} {
+		if strings.HasPrefix(v, p) && len(v)-len(p) == 10 && v[len(p)] >= '6' && v[len(p)] <= '9' {
+			return v[len(p):]
+		}
+	}
+	return v
+}
+
+func validName(v string) string {
+	n := utf8.RuneCountInString(strings.TrimSpace(v))
+	switch {
+	case n == 0:
+		return "Enter your full name."
+	case n < 2:
+		return "Name is too short."
+	case n > 80:
+		return "Name is too long."
+	}
+	return ""
+}
+
+func (s *Server) isCollegeEmail(email string) bool {
+	email = strings.ToLower(strings.TrimSpace(email))
+	i := strings.LastIndex(email, "@")
+	return emailRe.MatchString(email) && i > 0 && email[i+1:] == s.cfg.CollegeDomain
+}
+
+func extFor(contentType string) string {
+	if contentType == "image/png" {
+		return "png"
+	}
+	return "jpg"
+}
+</file>
+
+<file path="internal/auth/firebase.go">
+package auth
+
+import (
+	"context"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+)
+
+const firebaseCertsURL = "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com"
+
+var maxAgeRe = regexp.MustCompile(`max-age=(\d+)`)
+
+// FirebaseIdentity is what we trust after verifying a Firebase ID token.
+type FirebaseIdentity struct {
+	UID           string
+	Email         string
+	EmailVerified bool
+	Name          string
+	Picture       string
+}
+
+// FirebaseVerifier checks Firebase ID tokens the way Google documents it
+// ("verify ID tokens using a third-party JWT library"): RS256 signature against
+// Google's rotating public certificates, plus aud, iss, exp, sub and provider.
+// No service account is needed, only the Firebase project id.
+type FirebaseVerifier struct {
+	projectID string
+	client    *http.Client
+
+	mu      sync.RWMutex
+	keys    map[string]*rsa.PublicKey
+	expires time.Time
+	fetched time.Time
+
+	refreshMu sync.Mutex
+}
+
+func NewFirebaseVerifier(projectID string) *FirebaseVerifier {
+	return &FirebaseVerifier{
+		projectID: projectID,
+		client:    &http.Client{Timeout: 10 * time.Second},
+		keys:      map[string]*rsa.PublicKey{},
+	}
+}
+
+func (v *FirebaseVerifier) Verify(ctx context.Context, raw string) (*FirebaseIdentity, error) {
+	claims := jwt.MapClaims{}
+	_, err := jwt.ParseWithClaims(raw, claims,
+		func(t *jwt.Token) (any, error) {
+			kid, _ := t.Header["kid"].(string)
+			if kid == "" {
+				return nil, errors.New("token has no key id")
+			}
+			return v.key(ctx, kid)
+		},
+		jwt.WithValidMethods([]string{"RS256"}),
+		jwt.WithAudience(v.projectID),
+		jwt.WithIssuer("https://securetoken.google.com/"+v.projectID),
+		jwt.WithExpirationRequired(),
+		jwt.WithIssuedAt(),
+		jwt.WithLeeway(30*time.Second),
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	sub, _ := claims["sub"].(string)
+	if sub == "" || len(sub) > 128 {
+		return nil, errors.New("invalid subject")
+	}
+	if at, ok := claims["auth_time"].(float64); ok && time.Unix(int64(at), 0).After(time.Now().Add(time.Minute)) {
+		return nil, errors.New("auth_time is in the future")
+	}
+
+	provider := ""
+	if fb, ok := claims["firebase"].(map[string]any); ok {
+		provider, _ = fb["sign_in_provider"].(string)
+	}
+	if provider != "google.com" {
+		return nil, errors.New("only Google sign-in is allowed")
+	}
+
+	email, _ := claims["email"].(string)
+	verified, _ := claims["email_verified"].(bool)
+	name, _ := claims["name"].(string)
+	picture, _ := claims["picture"].(string)
+	if email == "" {
+		return nil, errors.New("token has no email")
+	}
+	return &FirebaseIdentity{
+		UID: sub, Email: strings.ToLower(email), EmailVerified: verified, Name: name, Picture: picture,
+	}, nil
+}
+
+func (v *FirebaseVerifier) key(ctx context.Context, kid string) (*rsa.PublicKey, error) {
+	v.mu.RLock()
+	k, ok := v.keys[kid]
+	fresh := time.Now().Before(v.expires)
+	v.mu.RUnlock()
+	if ok && fresh {
+		return k, nil
+	}
+
+	if err := v.refresh(ctx); err != nil {
+		if ok { // keep working on the old key if Google is briefly unreachable
+			return k, nil
+		}
+		return nil, err
+	}
+
+	v.mu.RLock()
+	defer v.mu.RUnlock()
+	k, ok = v.keys[kid]
+	if !ok {
+		return nil, errors.New("unknown signing key")
+	}
+	return k, nil
+}
+
+func (v *FirebaseVerifier) refresh(ctx context.Context) error {
+	v.refreshMu.Lock()
+	defer v.refreshMu.Unlock()
+
+	v.mu.RLock()
+	recent := time.Since(v.fetched) < 30*time.Second && len(v.keys) > 0
+	v.mu.RUnlock()
+	if recent {
+		return nil
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, firebaseCertsURL, nil)
+	if err != nil {
+		return err
+	}
+	res, err := v.client.Do(req)
+	if err != nil {
+		return fmt.Errorf("fetch firebase certs: %w", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("fetch firebase certs: status %d", res.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if err != nil {
+		return err
+	}
+
+	var pems map[string]string
+	if err := json.Unmarshal(body, &pems); err != nil {
+		return err
+	}
+	keys := make(map[string]*rsa.PublicKey, len(pems))
+	for kid, p := range pems {
+		block, _ := pem.Decode([]byte(p))
+		if block == nil {
+			continue
+		}
+		cert, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			continue
+		}
+		if pub, ok := cert.PublicKey.(*rsa.PublicKey); ok {
+			keys[kid] = pub
+		}
+	}
+	if len(keys) == 0 {
+		return errors.New("no usable firebase certs")
+	}
+
+	ttl := time.Hour
+	if m := maxAgeRe.FindStringSubmatch(res.Header.Get("Cache-Control")); m != nil {
+		if secs, err := strconv.Atoi(m[1]); err == nil && secs > 0 {
+			ttl = time.Duration(secs) * time.Second
+		}
+	}
+
+	v.mu.Lock()
+	v.keys = keys
+	v.fetched = time.Now()
+	v.expires = time.Now().Add(ttl)
+	v.mu.Unlock()
+	return nil
+}
+</file>
+
+<file path="internal/auth/session.go">
+package auth
+
+import (
+	"errors"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+)
+
+const sessionIssuer = "xenith-api"
+
+// Sessions issues and checks the API's own session JWT (HS256).
+// The frontend stores it and sends it as "Authorization: Bearer <token>".
+type Sessions struct {
+	secret []byte
+	ttl    time.Duration
+}
+
+func NewSessions(secret string, ttl time.Duration) *Sessions {
+	return &Sessions{secret: []byte(secret), ttl: ttl}
+}
+
+func (s *Sessions) Issue(userID string) (string, error) {
+	now := time.Now()
+	claims := jwt.RegisteredClaims{
+		Subject:   userID,
+		Issuer:    sessionIssuer,
+		IssuedAt:  jwt.NewNumericDate(now),
+		ExpiresAt: jwt.NewNumericDate(now.Add(s.ttl)),
+	}
+	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(s.secret)
+}
+
+// Parse returns the user id inside a valid session token.
+func (s *Sessions) Parse(raw string) (string, error) {
+	claims := &jwt.RegisteredClaims{}
+	_, err := jwt.ParseWithClaims(raw, claims,
+		func(*jwt.Token) (any, error) { return s.secret, nil },
+		jwt.WithValidMethods([]string{"HS256"}),
+		jwt.WithIssuer(sessionIssuer),
+		jwt.WithExpirationRequired(),
+	)
+	if err != nil {
+		return "", err
+	}
+	if claims.Subject == "" {
+		return "", errors.New("token has no subject")
+	}
+	return claims.Subject, nil
+}
+</file>
+
+<file path="internal/config/config.go">
+package config
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type Config struct {
+	Env  string
+	Port string
+
+	DatabaseURL string
+
+	JWTSecret  string
+	SessionTTL time.Duration
+
+	CollegeDomain     string
+	FirebaseProjectID string
+	AllowDemoAuth     bool
+	BootstrapAdmins   []string
+
+	AllowedOrigins []string
+	TrustProxy     bool
+
+	AWSRegion      string
+	S3Bucket       string
+	UploadURLTTL   time.Duration
+	ViewURLTTL     time.Duration
+	MaxUploadBytes int64
+}
+
+func Load() (*Config, error) {
+	c := &Config{
+		Env:               get("APP_ENV", "development"),
+		Port:              get("PORT", "8080"),
+		DatabaseURL:       os.Getenv("DATABASE_URL"),
+		JWTSecret:         os.Getenv("JWT_SECRET"),
+		SessionTTL:        time.Duration(getInt("SESSION_TTL_HOURS", 168)) * time.Hour,
+		CollegeDomain:     strings.ToLower(get("COLLEGE_DOMAIN", "vitbhopal.ac.in")),
+		FirebaseProjectID: os.Getenv("FIREBASE_PROJECT_ID"),
+		AllowDemoAuth:     getBool("AUTH_ALLOW_DEMO", false),
+		BootstrapAdmins:   splitList(os.Getenv("BOOTSTRAP_ADMIN_EMAILS")),
+		AllowedOrigins:    splitList(get("ALLOWED_ORIGINS", "http://localhost:3000")),
+		TrustProxy:        getBool("TRUST_PROXY", false),
+		AWSRegion:         get("AWS_REGION", "ap-south-1"),
+		S3Bucket:          os.Getenv("S3_BUCKET"),
+		UploadURLTTL:      5 * time.Minute,
+		ViewURLTTL:        60 * time.Second,
+		MaxUploadBytes:    5 * 1024 * 1024,
+	}
+
+	var errs []error
+	if c.DatabaseURL == "" {
+		errs = append(errs, errors.New("DATABASE_URL is required"))
+	}
+	if len(c.JWTSecret) < 32 {
+		errs = append(errs, errors.New("JWT_SECRET is required and must be at least 32 characters"))
+	}
+	if c.S3Bucket == "" {
+		errs = append(errs, errors.New("S3_BUCKET is required"))
+	}
+	if c.FirebaseProjectID == "" && !c.AllowDemoAuth {
+		errs = append(errs, errors.New("FIREBASE_PROJECT_ID is required (or set AUTH_ALLOW_DEMO=true for local dev)"))
+	}
+	if c.AllowDemoAuth && c.Env == "production" {
+		errs = append(errs, errors.New("AUTH_ALLOW_DEMO must not be enabled when APP_ENV=production"))
+	}
+	for i, a := range c.BootstrapAdmins {
+		c.BootstrapAdmins[i] = strings.ToLower(a)
+		if !strings.HasSuffix(c.BootstrapAdmins[i], "@"+c.CollegeDomain) {
+			errs = append(errs, fmt.Errorf("BOOTSTRAP_ADMIN_EMAILS: %q is not an @%s address", a, c.CollegeDomain))
+		}
+	}
+	if len(errs) > 0 {
+		return nil, errors.Join(errs...)
+	}
+	return c, nil
+}
+
+func get(k, def string) string {
+	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+		return v
+	}
+	return def
+}
+
+func getInt(k string, def int) int {
+	if v, err := strconv.Atoi(strings.TrimSpace(os.Getenv(k))); err == nil && v > 0 {
+		return v
+	}
+	return def
+}
+
+func getBool(k string, def bool) bool {
+	if v, err := strconv.ParseBool(strings.TrimSpace(os.Getenv(k))); err == nil {
+		return v
+	}
+	return def
+}
+
+func splitList(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+</file>
+
+<file path="internal/db/migrations/001_init.sql">
+CREATE TABLE users (
+    id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    email        text NOT NULL,
+    name         text NOT NULL DEFAULT '',
+    role         text NOT NULL DEFAULT 'student',
+    photo_url    text,
+    firebase_uid text,
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT users_email_key UNIQUE (email),
+    CONSTRAINT users_email_lower CHECK (email = lower(email)),
+    CONSTRAINT users_firebase_uid_key UNIQUE (firebase_uid),
+    CONSTRAINT users_role_check CHECK (role IN ('student', 'volunteer', 'admin'))
+);
+
+CREATE TABLE events (
+    id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    name              text NOT NULL,
+    description       text,
+    date              timestamptz NOT NULL,
+    venue             text NOT NULL,
+    price             integer NOT NULL DEFAULT 0 CHECK (price >= 0),
+    registration_open boolean NOT NULL DEFAULT true,
+    payment_info      text,
+    created_at        timestamptz NOT NULL DEFAULT now(),
+    updated_at        timestamptz NOT NULL DEFAULT now()
+);
+
+-- Screenshots a user has been given a presigned upload URL for.
+-- A registration may only reference a key that belongs to the same user.
+CREATE TABLE uploads (
+    key          text PRIMARY KEY,
+    user_id      uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    content_type text NOT NULL,
+    size         bigint NOT NULL,
+    created_at   timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX uploads_user_idx ON uploads(user_id);
+
+CREATE TABLE registrations (
+    id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id        uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    event_id       uuid NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+    name           text NOT NULL,
+    email          text NOT NULL,
+    reg_number     text NOT NULL,
+    year           smallint NOT NULL CHECK (year BETWEEN 1 AND 4),
+    branch         text NOT NULL,
+    phone          text NOT NULL,
+    payment_s3_key text NOT NULL,
+    status         text NOT NULL DEFAULT 'PENDING',
+    reject_reason  text,
+    qr_token       text,
+    checked_in     boolean NOT NULL DEFAULT false,
+    checked_in_at  timestamptz,
+    created_at     timestamptz NOT NULL DEFAULT now(),
+    updated_at     timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT registrations_status_check CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED')),
+    CONSTRAINT registrations_user_event_key UNIQUE (user_id, event_id),
+    CONSTRAINT registrations_payment_key_key UNIQUE (payment_s3_key),
+    CONSTRAINT registrations_qr_token_key UNIQUE (qr_token)
+);
+
+-- One live registration per reg number; a rejected one frees the number again.
+CREATE UNIQUE INDEX registrations_reg_number_active
+    ON registrations (event_id, reg_number) WHERE status <> 'REJECTED';
+CREATE INDEX registrations_event_status_idx ON registrations (event_id, status, created_at DESC);
+
+INSERT INTO events (name, description, date, venue, price, registration_open, payment_info)
+VALUES (
+    'Xenith 2.0',
+    'A night of stand-up comedy presented by DSC, the Data Science Club of VIT Bhopal. Register, upload your payment screenshot and get your QR ticket.',
+    '2027-01-23T10:00:00+05:30',
+    'Auditorium, AB-1',
+    199,
+    true,
+    'Pay ₹199 via UPI to dsc@upi and upload the screenshot.'
+);
+</file>
+
+<file path="internal/db/migrations/002_stay_type_txn.sql">
+-- internal/db/migrations/002_stay_type_txn.sql
+ALTER TABLE registrations
+    ADD COLUMN IF NOT EXISTS stay_type      text NOT NULL DEFAULT ''
+        CHECK (stay_type IN ('', 'HOSTELLER', 'DAY_SCHOLAR')),
+    ADD COLUMN IF NOT EXISTS transaction_id text NOT NULL DEFAULT '';
+
+CREATE INDEX IF NOT EXISTS registrations_txn_idx
+    ON registrations (event_id, transaction_id)
+    WHERE transaction_id <> '';
+</file>
+
+<file path="internal/db/migrations/003_drop_year_branch.sql">
+-- The register form never collected year or branch, so the backend was
+-- rejecting every submission with VALIDATION_ERROR on fields the form
+-- cannot render. Remove them; the fields that remain are the ones the
+-- form actually sends.
+ALTER TABLE registrations
+    DROP COLUMN IF EXISTS year,
+    DROP COLUMN IF EXISTS branch;
+</file>
+
+<file path="internal/db/db.go">
+package db
+
+import (
+	"context"
+	"embed"
+	"fmt"
+	"io/fs"
+	"sort"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+//go:embed migrations/*.sql
+var migrationFS embed.FS
+
+// Connect opens a pgx pool. For AWS RDS use ?sslmode=require in DATABASE_URL.
+func Connect(ctx context.Context, url string) (*pgxpool.Pool, error) {
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, fmt.Errorf("parse DATABASE_URL: %w", err)
+	}
+	cfg.MaxConns = 15
+	cfg.MinConns = 2
+	cfg.MaxConnLifetime = 30 * time.Minute
+	cfg.MaxConnIdleTime = 5 * time.Minute
+
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	pingCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := pool.Ping(pingCtx); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("cannot reach database: %w", err)
+	}
+	return pool, nil
+}
+
+// Migrate applies embedded SQL files in name order, once each.
+// An advisory lock keeps several instances from migrating at the same time.
+func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
+	conn, err := pool.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Release()
+
+	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock(727274)`); err != nil {
+		return err
+	}
+	defer conn.Exec(context.Background(), `SELECT pg_advisory_unlock(727274)`) //nolint:errcheck
+
+	if _, err := conn.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
+		version text PRIMARY KEY,
+		applied_at timestamptz NOT NULL DEFAULT now())`); err != nil {
+		return err
+	}
+
+	entries, err := fs.ReadDir(migrationFS, "migrations")
+	if err != nil {
+		return err
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	sort.Strings(names)
+
+	for _, name := range names {
+		var done bool
+		if err := conn.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version=$1)`, name).Scan(&done); err != nil {
+			return err
+		}
+		if done {
+			continue
+		}
+		sqlBytes, err := migrationFS.ReadFile("migrations/" + name)
+		if err != nil {
+			return err
+		}
+		tx, err := conn.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, string(sqlBytes)); err != nil {
+			_ = tx.Rollback(ctx)
+			return fmt.Errorf("migration %s: %w", name, err)
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO schema_migrations(version) VALUES($1)`, name); err != nil {
+			_ = tx.Rollback(ctx)
+			return err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+</file>
+
+<file path="internal/httpx/httpx.go">
+package httpx
+
+import (
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+)
+
+// Error codes: these must match lib/errors.ts in the frontend.
+const (
+	CodeUnauthorized       = "UNAUTHORIZED"
+	CodeForbidden          = "FORBIDDEN"
+	CodeNotFound           = "NOT_FOUND"
+	CodeValidation         = "VALIDATION_ERROR"
+	CodeInvalidDomain      = "INVALID_DOMAIN"
+	CodeRegistrationClosed = "REGISTRATION_CLOSED"
+	CodeAlreadyRegistered  = "ALREADY_REGISTERED"
+	CodeNotApproved        = "NOT_APPROVED"
+	CodeInvalidQR          = "INVALID_QR"
+	CodeAlreadyCheckedIn   = "ALREADY_CHECKED_IN"
+	CodeInvalidState       = "INVALID_STATE"
+	CodeInternal           = "UNKNOWN_ERROR"
+)
+
+// Error is returned by handlers and rendered as {"error":{code,message,details}}.
+type Error struct {
+	Status  int
+	Code    string
+	Message string
+	Details any
+}
+
+func (e *Error) Error() string { return e.Code + ": " + e.Message }
+
+func NewError(status int, code, message string) *Error {
+	return &Error{Status: status, Code: code, Message: message}
+}
+
+func (e *Error) WithDetails(d any) *Error {
+	c := *e
+	c.Details = d
+	return &c
+}
+
+// Validation builds a 400 whose details map field name -> message
+// (the admin and register forms show these under the matching field).
+func Validation(fields map[string]string) *Error {
+	return &Error{Status: http.StatusBadRequest, Code: CodeValidation, Message: "Please fix the highlighted fields.", Details: fields}
+}
+
+func NotFound(msg string) *Error { return NewError(http.StatusNotFound, CodeNotFound, msg) }
+
+type HandlerFunc func(http.ResponseWriter, *http.Request) error
+
+// Wrap turns an error-returning handler into an http.HandlerFunc.
+func Wrap(log *slog.Logger, h HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if err := h(w, r); err != nil {
+			var he *Error
+			if errors.As(err, &he) {
+				WriteError(w, he)
+				return
+			}
+			log.Error("unhandled error", "err", err, "method", r.Method, "path", r.URL.Path)
+			WriteError(w, NewError(http.StatusInternalServerError, CodeInternal, "Something went wrong. Please try again."))
+		}
+	}
+}
+
+func WriteError(w http.ResponseWriter, e *Error) {
+	body := map[string]any{"code": e.Code, "message": e.Message}
+	if e.Details != nil {
+		body["details"] = e.Details
+	}
+	JSON(w, e.Status, map[string]any{"error": body})
+}
+
+func JSON(w http.ResponseWriter, status int, v any) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		http.Error(w, `{"error":{"code":"UNKNOWN_ERROR","message":"encode failed"}}`, http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_, _ = w.Write(b)
+}
+
+func NoContent(w http.ResponseWriter) { w.WriteHeader(http.StatusNoContent) }
+
+// Decode reads a JSON body (max 1 MB).
+func Decode(r *http.Request, dst any) error {
+	r.Body = http.MaxBytesReader(nil, r.Body, 1<<20)
+	if err := json.NewDecoder(r.Body).Decode(dst); err != nil {
+		return NewError(http.StatusBadRequest, CodeValidation, "Invalid request body.")
+	}
+	return nil
+}
+</file>
+
+<file path="internal/models/models.go">
+package models
+
+import "time"
+
+const (
+	RoleStudent   = "student"
+	RoleVolunteer = "volunteer"
+	RoleAdmin     = "admin"
+
+	StatusPending  = "PENDING"
+	StatusApproved = "APPROVED"
+	StatusRejected = "REJECTED"
+)
+
+// JSON field names are snake_case to match types/index.ts in the frontend.
+
+type User struct {
+	ID       string  `json:"id"`
+	Email    string  `json:"email"`
+	Name     string  `json:"name"`
+	Role     string  `json:"role"`
+	PhotoURL *string `json:"photo_url,omitempty"`
+}
+
+type Event struct {
+	ID               string    `json:"id"`
+	Name             string    `json:"name"`
+	Description      *string   `json:"description"`
+	Date             time.Time `json:"date"`
+	Venue            string    `json:"venue"`
+	Price            int       `json:"price"`
+	RegistrationOpen bool      `json:"registration_open"`
+	PaymentInfo      *string   `json:"payment_info"`
+}
+
+type Registration struct {
+	ID            string     `json:"id"`
+	UserID        string     `json:"user_id"`
+	EventID       string     `json:"event_id"`
+	Name          string     `json:"name"`
+	Email         string     `json:"email"`
+	RegNumber     string     `json:"reg_number"`
+	Phone         string     `json:"phone"`
+	StayType      string     `json:"stay_type"`
+	TransactionID string     `json:"transaction_id"`
+	PaymentS3Key  string     `json:"payment_s3_key"`
+	Status        string     `json:"status"`
+	RejectReason  *string    `json:"reject_reason"`
+	QRToken       *string    `json:"-"` // only ever exposed through GET /qr/me
+	CheckedIn     bool       `json:"checked_in"`
+	CheckedInAt   *time.Time `json:"checked_in_at"`
+	CreatedAt     time.Time  `json:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at"`
+}
+
+type Volunteer struct {
+	ID        string    `json:"id"`
+	Email     string    `json:"email"`
+	Name      string    `json:"name"`
+	Role      string    `json:"role"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type AdminStats struct {
+	Total     int `json:"total"`
+	Pending   int `json:"pending"`
+	Approved  int `json:"approved"`
+	Rejected  int `json:"rejected"`
+	CheckedIn int `json:"checked_in"`
+}
+
+type Paginated[T any] struct {
+	Items    []T `json:"items"`
+	Total    int `json:"total"`
+	Page     int `json:"page"`
+	PageSize int `json:"page_size"`
+}
+</file>
+
+<file path="internal/storage/s3.go">
+package storage
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	awsconfig "github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+)
+
+// S3 wraps the few bucket operations the API needs. The bucket stays private:
+// browsers upload with a short-lived presigned PUT and admins view screenshots
+// with a short-lived presigned GET. Credentials come from the default AWS chain
+// (IAM role on ECS/EC2/App Runner, or AWS_ACCESS_KEY_ID locally).
+type S3 struct {
+	client  *s3.Client
+	presign *s3.PresignClient
+	bucket  string
+}
+
+func New(ctx context.Context, region, bucket string) (*S3, error) {
+	cfg, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(region))
+	if err != nil {
+		return nil, fmt.Errorf("load aws config: %w", err)
+	}
+	c := s3.NewFromConfig(cfg)
+	return &S3{client: c, presign: s3.NewPresignClient(c), bucket: bucket}, nil
+}
+
+// PresignPut returns a URL the browser PUTs the file to.
+//
+// Only the bucket and key are signed. Content-Type and Content-Length are
+// deliberately NOT signed: when they are, every mismatch between what the
+// browser sends and what was declared at upload-url time (a differing
+// file.type, a re-encoded Blob, a different MIME spelling) surfaces as an
+// opaque 403 SignatureDoesNotMatch that looks identical to a network failure.
+//
+// Content type and size are enforced server-side instead:
+//   - uploadURL rejects anything that isn't image/jpeg or image/png and
+//     declares a size over the limit before signing.
+//   - createRegistration calls S3.Head on the object and rejects it if the
+//     stored Content-Type or ContentLength doesn't match.
+func (s *S3) PresignPut(ctx context.Context, key string, ttl time.Duration) (string, error) {
+	req, err := s.presign.PresignPutObject(ctx, &s3.PutObjectInput{
+		Bucket: aws.String(s.bucket),
+		Key:    aws.String(key),
+	}, s3.WithPresignExpires(ttl))
+	if err != nil {
+		return "", err
+	}
+	return req.URL, nil
+}
+
+func (s *S3) PresignGet(ctx context.Context, key string, ttl time.Duration) (string, error) {
+	req, err := s.presign.PresignGetObject(ctx, &s3.GetObjectInput{
+		Bucket: aws.String(s.bucket),
+		Key:    aws.String(key),
+	}, s3.WithPresignExpires(ttl))
+	if err != nil {
+		return "", err
+	}
+	return req.URL, nil
+}
+
+// Head returns the stored object's size and content type (error if missing).
+func (s *S3) Head(ctx context.Context, key string) (size int64, contentType string, err error) {
+	out, err := s.client.HeadObject(ctx, &s3.HeadObjectInput{
+		Bucket: aws.String(s.bucket),
+		Key:    aws.String(key),
+	})
+	if err != nil {
+		return 0, "", err
+	}
+	return aws.ToInt64(out.ContentLength), aws.ToString(out.ContentType), nil
+}
+
+func (s *S3) Delete(ctx context.Context, key string) error {
+	_, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{
+		Bucket: aws.String(s.bucket),
+		Key:    aws.String(key),
+	})
+	return err
+}
+</file>
+
+<file path="internal/store/store.go">
+package store
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/dsc-vitb/xenith-backend/internal/models"
+)
+
+var (
+	ErrNotFound            = errors.New("not found")
+	ErrAlreadyRegistered   = errors.New("already registered")
+	ErrDuplicateRegNumber  = errors.New("registration number already used")
+	ErrDuplicateScreenshot = errors.New("screenshot already used")
+	ErrCheckedIn           = errors.New("already checked in")
+	ErrAlreadyStaff        = errors.New("already staff")
+	ErrInvalidQR           = errors.New("invalid qr")
+	ErrNotApproved         = errors.New("not approved")
+)
+
+type Store struct{ db *pgxpool.Pool }
+
+func New(db *pgxpool.Pool) *Store { return &Store{db: db} }
+
+func (s *Store) Ping(ctx context.Context) error { return s.db.Ping(ctx) }
+
+func constraintOf(err error) string {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		return pgErr.ConstraintName
+	}
+	return ""
+}
+
+// ---------- Users ----------
+
+const userCols = `id::text, email, name, role, photo_url`
+
+func scanUser(row pgx.Row) (*models.User, error) {
+	var u models.User
+	if err := row.Scan(&u.ID, &u.Email, &u.Name, &u.Role, &u.PhotoURL); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return &u, nil
+}
+
+func (s *Store) UserByID(ctx context.Context, id string) (*models.User, error) {
+	return scanUser(s.db.QueryRow(ctx, `SELECT `+userCols+` FROM users WHERE id = $1::uuid`, id))
+}
+
+// UpsertLogin creates the student on first sign-in, or links the Firebase uid to
+// an account an admin added earlier. Roles are never lowered here.
+func (s *Store) UpsertLogin(ctx context.Context, email, name, photo, firebaseUID string, makeAdmin bool) (*models.User, error) {
+	role := models.RoleStudent
+	if makeAdmin {
+		role = models.RoleAdmin
+	}
+	return scanUser(s.db.QueryRow(ctx, `
+		INSERT INTO users (email, name, photo_url, firebase_uid, role)
+		VALUES ($1, $2, NULLIF($3, ''), NULLIF($4, ''), $5)
+		ON CONFLICT (email) DO UPDATE SET
+			firebase_uid = COALESCE(NULLIF($4, ''), users.firebase_uid),
+			photo_url    = COALESCE(NULLIF($3, ''), users.photo_url),
+			name         = CASE WHEN users.firebase_uid IS NULL AND $2 <> '' THEN $2 ELSE users.name END,
+			role         = CASE WHEN $6::boolean THEN 'admin' ELSE users.role END
+		RETURNING `+userCols,
+		email, name, photo, firebaseUID, role, makeAdmin))
+}
+
+func (s *Store) EnsureAdmins(ctx context.Context, emails []string) error {
+	for _, e := range emails {
+		if _, err := s.db.Exec(ctx, `
+			INSERT INTO users (email, name, role) VALUES ($1, $2, 'admin')
+			ON CONFLICT (email) DO UPDATE SET role = 'admin'`, e, NameFromEmail(e)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Store) ListStaff(ctx context.Context) ([]models.Volunteer, error) {
+	rows, err := s.db.Query(ctx, `
+		SELECT id::text, email, name, role, created_at FROM users
+		WHERE role IN ('volunteer', 'admin') ORDER BY role, email`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []models.Volunteer{}
+	for rows.Next() {
+		var v models.Volunteer
+		if err := rows.Scan(&v.ID, &v.Email, &v.Name, &v.Role, &v.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+// AddStaff gives an email a staff role. It works before the person has ever
+// signed in: the role is waiting for them on first login.
+func (s *Store) AddStaff(ctx context.Context, email, name, role string) (*models.Volunteer, error) {
+	var v models.Volunteer
+	err := s.db.QueryRow(ctx, `
+		INSERT INTO users (email, name, role) VALUES ($1, $2, $3)
+		ON CONFLICT (email) DO UPDATE SET role = EXCLUDED.role WHERE users.role = 'student'
+		RETURNING id::text, email, name, role, created_at`, email, name, role).
+		Scan(&v.ID, &v.Email, &v.Name, &v.Role, &v.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrAlreadyStaff
+	}
+	return &v, err
+}
+
+func (s *Store) RemoveStaff(ctx context.Context, id string) error {
+	tag, err := s.db.Exec(ctx,
+		`UPDATE users SET role = 'student' WHERE id = $1::uuid AND role IN ('volunteer', 'admin')`, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// ---------- Events ----------
+
+const eventCols = `id::text, name, description, date, venue, price, registration_open, payment_info`
+
+func scanEvent(row pgx.Row) (*models.Event, error) {
+	var e models.Event
+	if err := row.Scan(&e.ID, &e.Name, &e.Description, &e.Date, &e.Venue, &e.Price, &e.RegistrationOpen, &e.PaymentInfo); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return &e, nil
+}
+
+func (s *Store) CurrentEvent(ctx context.Context) (*models.Event, error) {
+	return scanEvent(s.db.QueryRow(ctx, `SELECT `+eventCols+` FROM events ORDER BY created_at LIMIT 1`))
+}
+
+func (s *Store) EventByID(ctx context.Context, id string) (*models.Event, error) {
+	return scanEvent(s.db.QueryRow(ctx, `SELECT `+eventCols+` FROM events WHERE id = $1::uuid`, id))
+}
+
+func (s *Store) SaveEvent(ctx context.Context, e *models.Event) (*models.Event, error) {
+	return scanEvent(s.db.QueryRow(ctx, `
+		UPDATE events SET name=$2, description=$3, date=$4, venue=$5, price=$6, payment_info=$7, updated_at=now()
+		WHERE id = $1::uuid RETURNING `+eventCols,
+		e.ID, e.Name, e.Description, e.Date, e.Venue, e.Price, e.PaymentInfo))
+}
+
+func (s *Store) SetRegistrationOpen(ctx context.Context, id string, open bool) (*models.Event, error) {
+	return scanEvent(s.db.QueryRow(ctx, `
+		UPDATE events SET registration_open=$2, updated_at=now() WHERE id = $1::uuid RETURNING `+eventCols, id, open))
+}
+
+// ---------- Uploads ----------
+
+func (s *Store) RecordUpload(ctx context.Context, key, userID, contentType string, size int64) error {
+	_, err := s.db.Exec(ctx,
+		`INSERT INTO uploads (key, user_id, content_type, size) VALUES ($1, $2::uuid, $3, $4)`,
+		key, userID, contentType, size)
+	return err
+}
+
+func (s *Store) UploadOwnedBy(ctx context.Context, key, userID string) (bool, error) {
+	var ok bool
+	err := s.db.QueryRow(ctx,
+		`SELECT EXISTS(SELECT 1 FROM uploads WHERE key = $1 AND user_id = $2::uuid)`, key, userID).Scan(&ok)
+	return ok, err
+}
+
+func (s *Store) DeleteUpload(ctx context.Context, key string) error {
+	_, err := s.db.Exec(ctx, `DELETE FROM uploads WHERE key = $1`, key)
+	return err
+}
+
+// ---------- Registrations ----------
+
+const regCols = `id::text, user_id::text, event_id::text, name, email, reg_number, phone,
+	stay_type, transaction_id, payment_s3_key, status, reject_reason, qr_token,
+	checked_in, checked_in_at, created_at, updated_at`
+
+func scanReg(row pgx.Row) (*models.Registration, error) {
+	var r models.Registration
+	err := row.Scan(&r.ID, &r.UserID, &r.EventID, &r.Name, &r.Email, &r.RegNumber, &r.Phone,
+		&r.StayType, &r.TransactionID, &r.PaymentS3Key,
+		&r.Status, &r.RejectReason, &r.QRToken, &r.CheckedIn, &r.CheckedInAt, &r.CreatedAt, &r.UpdatedAt)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return &r, nil
+}
+
+func (s *Store) RegistrationByID(ctx context.Context, id string) (*models.Registration, error) {
+	return scanReg(s.db.QueryRow(ctx, `SELECT `+regCols+` FROM registrations WHERE id = $1::uuid`, id))
+}
+
+func (s *Store) RegistrationByUser(ctx context.Context, userID, eventID string) (*models.Registration, error) {
+	return scanReg(s.db.QueryRow(ctx,
+		`SELECT `+regCols+` FROM registrations WHERE user_id = $1::uuid AND event_id = $2::uuid`, userID, eventID))
+}
+
+type NewRegistration struct {
+	UserID, EventID, Name, Email, RegNumber string
+	Phone, PaymentKey                       string
+	StayType, TransactionID                 string
+}
+
+// SubmitRegistration inserts a registration, or replaces the student's earlier
+// REJECTED one (resubmission). It returns the previous screenshot key, if any,
+// so the caller can delete that object.
+func (s *Store) SubmitRegistration(ctx context.Context, in NewRegistration) (*models.Registration, string, error) {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+
+	var existingID, existingStatus, oldKey string
+	err = tx.QueryRow(ctx, `
+		SELECT id::text, status, payment_s3_key FROM registrations
+		WHERE user_id = $1::uuid AND event_id = $2::uuid FOR UPDATE`, in.UserID, in.EventID).
+		Scan(&existingID, &existingStatus, &oldKey)
+
+	var reg *models.Registration
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		reg, err = scanReg(tx.QueryRow(ctx, `
+			INSERT INTO registrations
+				(user_id, event_id, name, email, reg_number, phone,
+				 stay_type, transaction_id, payment_s3_key)
+			VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9)
+			RETURNING `+regCols,
+			in.UserID, in.EventID, in.Name, in.Email, in.RegNumber, in.Phone,
+			in.StayType, in.TransactionID, in.PaymentKey))
+	case err != nil:
+		return nil, "", err
+	default:
+		if existingStatus != models.StatusRejected {
+			return nil, "", ErrAlreadyRegistered
+		}
+		if oldKey == in.PaymentKey {
+			return nil, "", ErrDuplicateScreenshot
+		}
+		reg, err = scanReg(tx.QueryRow(ctx, `
+			UPDATE registrations SET
+				name=$2, reg_number=$3, phone=$4,
+				stay_type=$5, transaction_id=$6, payment_s3_key=$7,
+				status='PENDING', reject_reason=NULL, qr_token=NULL,
+				checked_in=false, checked_in_at=NULL, updated_at=now()
+			WHERE id = $1::uuid RETURNING `+regCols,
+			existingID, in.Name, in.RegNumber, in.Phone,
+			in.StayType, in.TransactionID, in.PaymentKey))
+	}
+	if err != nil {
+		switch constraintOf(err) {
+		case "registrations_reg_number_active":
+			return nil, "", ErrDuplicateRegNumber
+		case "registrations_payment_key_key":
+			return nil, "", ErrDuplicateScreenshot
+		case "registrations_user_event_key":
+			return nil, "", ErrAlreadyRegistered
+		}
+		return nil, "", err
+	}
+
+	if _, err := tx.Exec(ctx, `UPDATE users SET name = $2 WHERE id = $1::uuid`, in.UserID, in.Name); err != nil {
+		return nil, "", err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, "", err
+	}
+	return reg, oldKey, nil
+}
+
+
+  // BulkApprove approves every PENDING registration for an event in one
+// statement. A QR token is generated for each row that doesn't already have
+// one, so bulk-approved tickets are indistinguishable from individually
+// approved ones. Returns the number of rows approved.
+func (s *Store) BulkApprove(ctx context.Context, eventID string) (int64, error) {
+	tag, err := s.db.Exec(ctx, `
+		UPDATE registrations
+		SET status = 'APPROVED',
+		    reject_reason = NULL,
+		    qr_token = COALESCE(qr_token, gen_random_uuid()::text),
+		    updated_at = now()
+		WHERE event_id = $1::uuid AND status = 'PENDING'`, eventID)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
+}
+
+
+type RegFilter struct {
+	EventID   string
+	Status    string // "" = any
+	Search    string
+	CheckedIn *bool
+	Page      int
+	PageSize  int // 0 = no paging (used by CSV export)
+}
+
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+func (f RegFilter) where() (string, []any) {
+	conds := []string{"event_id = $1::uuid"}
+	args := []any{f.EventID}
+	add := func(cond string, v any) {
+		args = append(args, v)
+		conds = append(conds, strings.ReplaceAll(cond, "?", fmt.Sprintf("$%d", len(args))))
+	}
+	if f.Status != "" {
+		add("status = ?", f.Status)
+	}
+	if f.CheckedIn != nil {
+		add("checked_in = ?", *f.CheckedIn)
+	}
+	if f.Search != "" {
+		add("(name ILIKE ? OR email ILIKE ? OR reg_number ILIKE ? OR phone ILIKE ? OR transaction_id ILIKE ?)",
+			"%"+likeEscaper.Replace(f.Search)+"%")
+	}
+	return strings.Join(conds, " AND "), args
+}
+
+func (s *Store) ListRegistrations(ctx context.Context, f RegFilter) ([]models.Registration, int, error) {
+	where, args := f.where()
+
+	var total int
+	if err := s.db.QueryRow(ctx, `SELECT count(*) FROM registrations WHERE `+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	q := `SELECT ` + regCols + ` FROM registrations WHERE ` + where
+	if f.PageSize > 0 {
+		q += ` ORDER BY created_at DESC, id LIMIT ` + fmt.Sprint(f.PageSize) + ` OFFSET ` + fmt.Sprint((f.Page-1)*f.PageSize)
+	} else {
+		q += ` ORDER BY created_at ASC, id`
+	}
+	rows, err := s.db.Query(ctx, q, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	out := []models.Registration{}
+	for rows.Next() {
+		r, err := scanReg(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		out = append(out, *r)
+	}
+	return out, total, rows.Err()
+}
+
+func (s *Store) Approve(ctx context.Context, id, newQRToken string) (*models.Registration, error) {
+	return scanReg(s.db.QueryRow(ctx, `
+		UPDATE registrations SET status='APPROVED', reject_reason=NULL,
+			qr_token = COALESCE(qr_token, $2), updated_at=now()
+		WHERE id = $1::uuid RETURNING `+regCols, id, newQRToken))
+}
+
+func (s *Store) Reject(ctx context.Context, id, reason string) (*models.Registration, error) {
+	reg, err := scanReg(s.db.QueryRow(ctx, `
+		UPDATE registrations SET status='REJECTED', reject_reason=$2, qr_token=NULL, updated_at=now()
+		WHERE id = $1::uuid AND checked_in = false RETURNING `+regCols, id, reason))
+	if errors.Is(err, ErrNotFound) {
+		if _, e := s.RegistrationByID(ctx, id); e == nil {
+			return nil, ErrCheckedIn // it exists, so it was blocked by the checked_in guard
+		}
+	}
+	return reg, err
+}
+
+// DeleteRegistration removes the row and returns its screenshot key.
+func (s *Store) DeleteRegistration(ctx context.Context, id string) (string, error) {
+	var key string
+	err := s.db.QueryRow(ctx, `DELETE FROM registrations WHERE id = $1::uuid RETURNING payment_s3_key`, id).Scan(&key)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return key, err
+}
+
+// CheckIn is a single atomic UPDATE: of two simultaneous scans, only one wins.
+// On failure it returns ErrInvalidQR, or ErrNotApproved / ErrCheckedIn together
+// with the registration so the scanner can show who it was.
+func (s *Store) CheckIn(ctx context.Context, token string) (*models.Registration, error) {
+	reg, err := scanReg(s.db.QueryRow(ctx, `
+		UPDATE registrations SET checked_in = true, checked_in_at = now(), updated_at = now()
+		WHERE qr_token = $1 AND status = 'APPROVED' AND checked_in = false
+		RETURNING `+regCols, token))
+	if err == nil {
+		return reg, nil
+	}
+	if !errors.Is(err, ErrNotFound) {
+		return nil, err
+	}
+
+	existing, err := scanReg(s.db.QueryRow(ctx, `SELECT `+regCols+` FROM registrations WHERE qr_token = $1`, token))
+	if errors.Is(err, ErrNotFound) {
+		return nil, ErrInvalidQR
+	}
+	if err != nil {
+		return nil, err
+	}
+	if existing.Status != models.StatusApproved {
+		return existing, ErrNotApproved
+	}
+	return existing, ErrCheckedIn
+}
+
+func (s *Store) AdminStats(ctx context.Context, eventID string) (*models.AdminStats, error) {
+	var st models.AdminStats
+	err := s.db.QueryRow(ctx, `
+		SELECT count(*),
+		       count(*) FILTER (WHERE status = 'PENDING'),
+		       count(*) FILTER (WHERE status = 'APPROVED'),
+		       count(*) FILTER (WHERE status = 'REJECTED'),
+		       count(*) FILTER (WHERE checked_in)
+		FROM registrations WHERE event_id = $1::uuid`, eventID).
+		Scan(&st.Total, &st.Pending, &st.Approved, &st.Rejected, &st.CheckedIn)
+	return &st, err
+}
+
+// NameFromEmail turns "riya.sharma23@x" into "Riya Sharma".
+func NameFromEmail(email string) string {
+	local := email
+	if i := strings.Index(email, "@"); i >= 0 {
+		local = email[:i]
+	}
+	parts := strings.FieldsFunc(local, func(r rune) bool { return r == '.' || r == '_' || r == '-' })
+	var words []string
+	for _, p := range parts {
+		p = strings.TrimFunc(p, func(r rune) bool { return r >= '0' && r <= '9' })
+		if p == "" {
+			continue
+		}
+		words = append(words, strings.ToUpper(p[:1])+strings.ToLower(p[1:]))
+	}
+	if len(words) == 0 {
+		return local
+	}
+	return strings.Join(words, " ")
+}
+</file>
+
+<file path=".gitignore">
+.env
+bin/
+*.exe
+</file>
+
+<file path="docker-compose.yml">
+# Local Postgres only. Run the API with `make run` (it reads .env).
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: xenith
+      POSTGRES_PASSWORD: xenith
+      POSTGRES_DB: xenith
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+volumes:
+  pgdata:
+</file>
+
+<file path="Dockerfile">
+FROM golang:1.24-alpine AS build
+WORKDIR /src
+COPY . .
+RUN go mod tidy && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/xenith-api ./cmd/server
+
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY --from=build /out/xenith-api /xenith-api
+EXPOSE 8080
+USER nonroot:nonroot
+ENTRYPOINT ["/xenith-api"]
+</file>
+
+<file path="go.mod">
+module github.com/dsc-vitb/xenith-backend
+
+go 1.25.0
+
+require (
+	github.com/aws/aws-sdk-go-v2 v1.49.0
+	github.com/aws/aws-sdk-go-v2/config v1.33.27
+	github.com/aws/aws-sdk-go-v2/service/s3 v1.117.1
+	github.com/go-chi/chi/v5 v5.5.0
+	github.com/go-chi/cors v1.2.2
+	github.com/go-chi/httprate v0.16.1
+	github.com/golang-jwt/jwt/v5 v5.4.0
+	github.com/jackc/pgx/v5 v5.13.0
+	github.com/joho/godotenv v1.5.1
+	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
+)
+
+require (
+	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.29 // indirect
+	github.com/aws/aws-sdk-go-v2/credentials v1.21.8 // indirect
+	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.12 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.15 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.15 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.15 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.27 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/checksum v1.11.16 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.15 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/s3shared v1.20.15 // indirect
+	github.com/aws/aws-sdk-go-v2/service/signin v1.14.3 // indirect
+	github.com/aws/aws-sdk-go-v2/service/sso v1.39.8 // indirect
+	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.44.8 // indirect
+	github.com/aws/aws-sdk-go-v2/service/sts v1.55.0 // indirect
+	github.com/aws/smithy-go v1.28.11 // indirect
+	github.com/jackc/pgpassfile v1.0.0 // indirect
+	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
+	github.com/jackc/puddle/v2 v2.2.3 // indirect
+	github.com/klauspost/cpuid/v2 v2.2.10 // indirect
+	github.com/zeebo/xxh3 v1.0.2 // indirect
+	golang.org/x/sync v0.22.0 // indirect
+	golang.org/x/sys v0.30.0 // indirect
+	golang.org/x/text v0.41.0 // indirect
+)
+</file>
+
+<file path="Makefile">
+.PHONY: tidy run build docker vet
+tidy:
+	go mod tidy
+run: tidy
+	set -a; . ./.env; set +a; go run ./cmd/server
+build: tidy
+	go build -o bin/xenith-api ./cmd/server
+vet:
+	go vet ./...
+docker:
+	docker build -t xenith-api .
+</file>
+
+<file path="README.md">
+# Xenith 2.0 backend (Go)
+
+REST API for the Xenith 2.0 frontend: Go + chi, PostgreSQL on AWS RDS, private S3 bucket for payment
+screenshots, Firebase **Google-only** sign-in restricted to `@vitbhopal.ac.in`.
+
+It implements exactly the endpoints, JSON shapes and error codes the frontend already uses
+(`lib/api.ts`, `lib/errors.ts`, `types/index.ts`), so turning off mock mode is the only frontend change.
+
+## How it fits together
+
+```
+Browser ── Google popup (Firebase) ──> Firebase ID token
+   │                                         │
+   └── POST /auth/login {id_token} ──────────┘
+         API verifies the token (RS256, Google certs, aud/iss/exp, provider=google.com,
+         email_verified, email ends with @vitbhopal.ac.in) -> upserts user -> returns its own
+         session JWT. Every later call sends  Authorization: Bearer <session JWT>.
+
+Upload:  POST /payments/upload-url -> presigned S3 PUT (JPG/PNG, <=5 MB, type+length signed)
+         browser PUTs straight to S3 -> POST /registrations {payment_s3_key}
+         API checks the key belongs to that user and HEADs S3 (exists, image, size).
+View:    admin GET /payments/:id/view-url -> 60 s presigned GET. The bucket is never public.
+Check-in: POST /scan is one atomic UPDATE ... WHERE checked_in=false, so a ticket works once,
+          even if two volunteers scan at the same instant.
+```
+
+Roles (student / volunteer / admin) live in Postgres and are re-read on every request, so removing
+someone from staff takes effect immediately. Admin-added emails get their role on first Google sign-in.
+
+## Endpoints
+
+| Method | Path | Who |
+|---|---|---|
+| POST | `/auth/login` | public (rate limited) |
+| GET | `/auth/me`, POST `/auth/logout` | signed in |
+| GET | `/events/current` | public |
+| PATCH | `/events/:id`, `/events/:id/registration` | admin |
+| POST | `/payments/upload-url` | signed in |
+| GET | `/payments/:registrationId/view-url` | admin |
+| POST | `/registrations` | student |
+| GET | `/registrations/me`, `/qr/me` | signed in |
+| GET | `/registrations`, `/registrations/:id` | admin |
+| PATCH | `/registrations/:id/approve`, `/registrations/:id/reject` | admin |
+| DELETE | `/registrations/:id` | admin |
+| POST | `/scan`, GET `/scan/stats` | volunteer, admin |
+| GET | `/admin/stats`, `/admin/export?status=` (CSV) | admin |
+| GET/POST/DELETE | `/admin/volunteers` | admin |
+| GET | `/healthz` | public |
+
+Errors are `{"error":{"code","message","details"}}`; validation errors put `field -> message` in `details`.
+
+## Setup
+
+### 1. Firebase (Google login only)
+1. Firebase console > create/select a project > **Authentication > Sign-in method > Google > Enable**
+   (leave every other provider off).
+2. **Authentication > Settings > Authorized domains**: add your frontend domain (and `localhost`).
+3. Project settings > General: copy the **Project ID** -> `FIREBASE_PROJECT_ID`, and the web app keys ->
+   the frontend's `NEXT_PUBLIC_FIREBASE_*`.
+No service-account key is needed: the API verifies tokens against Google's public certificates.
+
+### 2. RDS PostgreSQL
+Create a PostgreSQL 14+ instance, a database `xenith` and a user. Allow inbound 5432 from the API's
+security group only. Set `DATABASE_URL=postgres://USER:PASS@HOST:5432/xenith?sslmode=require`.
+Tables are created automatically on startup (`internal/db/migrations`, run under an advisory lock).
+
+### 3. S3
+1. Create a bucket (Block all public access = ON, default encryption on).
+2. Apply `deploy/s3-cors.json` (set your real frontend origin). Without CORS the browser PUT fails.
+3. Give the API an IAM role/user with `deploy/iam-policy.json` (edit the bucket name).
+4. Optional lifecycle rule: nothing is needed for correctness; orphaned uploads are tiny.
+
+### 4. Run
+```bash
+cp .env.example .env      # fill it in
+make tidy                 # downloads dependencies, writes go.sum (needs internet)
+make run                  # or: docker build -t xenith-api . && docker run --env-file .env -p 8080:8080 xenith-api
+curl localhost:8080/healthz
+```
+Local without Firebase: `docker compose up -d db`, set `AUTH_ALLOW_DEMO=true` and the compose
+`DATABASE_URL` (`postgres://xenith:xenith@localhost:5432/xenith?sslmode=disable`). The server refuses
+`AUTH_ALLOW_DEMO=true` when `APP_ENV=production`.
+
+### 5. Point the frontend at it (`.env.local`)
+```
+NEXT_PUBLIC_API_URL=https://api.your-domain.com
+NEXT_PUBLIC_USE_MOCK_API=false
+NEXT_PUBLIC_COLLEGE_DOMAIN=vitbhopal.ac.in
+NEXT_PUBLIC_FIREBASE_API_KEY=...
+NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=...
+NEXT_PUBLIC_FIREBASE_PROJECT_ID=...
+NEXT_PUBLIC_FIREBASE_APP_ID=...
+```
+Add the frontend origin to `ALLOWED_ORIGINS` on the API.
+
+### First admin
+Put your email in `BOOTSTRAP_ADMIN_EMAILS`; you become admin on first Google sign-in. After that,
+add volunteers and other admins from the Staff tab.
+
+## Deploying
+The Docker image is a small static binary. Run it on ECS Fargate, App Runner or EC2 behind HTTPS
+(ALB or App Runner's built-in TLS), attach the IAM role, put secrets in Secrets Manager/SSM, set
+`APP_ENV=production` and `TRUST_PROXY=true`.
+
+## Notes
+- Never commit `.env`. Rotate `JWT_SECRET` to sign everyone out.
+- Sessions are stateless JWTs (7 days); logout clears the client token.
+- Dependencies are resolved with `go mod tidy` (no `go.sum` is bundled).
+- Layout: `cmd/server` (entry), `internal/api` (handlers), `internal/store` (SQL), `internal/auth`
+  (Firebase verify + sessions), `internal/storage` (S3), `internal/db` (pool + migrations).
+</file>
+
+</files>

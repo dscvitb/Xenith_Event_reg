@@ -29,14 +29,23 @@ func New(ctx context.Context, region, bucket string) (*S3, error) {
 	return &S3{client: c, presign: s3.NewPresignClient(c), bucket: bucket}, nil
 }
 
-// PresignPut returns a URL the browser PUTs the file to. Content-Type and
-// Content-Length are signed, so the upload must match what was declared.
-func (s *S3) PresignPut(ctx context.Context, key, contentType string, size int64, ttl time.Duration) (string, error) {
+// PresignPut returns a URL the browser PUTs the file to.
+//
+// Only the bucket and key are signed. Content-Type and Content-Length are
+// deliberately NOT signed: when they are, every mismatch between what the
+// browser sends and what was declared at upload-url time (a differing
+// file.type, a re-encoded Blob, a different MIME spelling) surfaces as an
+// opaque 403 SignatureDoesNotMatch that looks identical to a network failure.
+//
+// Content type and size are enforced server-side instead:
+//   - uploadURL rejects anything that isn't image/jpeg or image/png and
+//     declares a size over the limit before signing.
+//   - createRegistration calls S3.Head on the object and rejects it if the
+//     stored Content-Type or ContentLength doesn't match.
+func (s *S3) PresignPut(ctx context.Context, key string, ttl time.Duration) (string, error) {
 	req, err := s.presign.PresignPutObject(ctx, &s3.PutObjectInput{
-		Bucket:        aws.String(s.bucket),
-		Key:           aws.String(key),
-		ContentType:   aws.String(contentType),
-		ContentLength: aws.Int64(size),
+		Bucket: aws.String(s.bucket),
+		Key:    aws.String(key),
 	}, s3.WithPresignExpires(ttl))
 	if err != nil {
 		return "", err

@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"net/url"
 
 	"github.com/dsc-vitb/xenith-backend/internal/httpx"
 	"github.com/dsc-vitb/xenith-backend/internal/store"
@@ -32,15 +33,34 @@ func (s *Server) uploadURL(w http.ResponseWriter, r *http.Request) error {
 	}
 	key := "payments/" + ev.ID + "/" + u.ID + "/" + randomHex(8) + "." + extFor(body.ContentType)
 
-	url, err := s.files.PresignPut(r.Context(), key, body.ContentType, body.Size, s.cfg.UploadURLTTL)
+	presignedURL, err := s.files.PresignPut(r.Context(), key, s.cfg.UploadURLTTL)
 	if err != nil {
 		return err
 	}
+
+	// Diagnostic: signed_host and signed_credential_scope are the two facts
+	// that decide whether a browser can use this URL. If the host is not the
+	// region-correct S3 endpoint, or the scope does not end in
+	// /<region>/s3/aws4_request, the PUT will 403 regardless of CORS.
+	if signed, perr := url.Parse(presignedURL); perr == nil {
+		s.log.Info("presign.upload",
+			"bucket", s.cfg.S3Bucket,
+			"region", s.cfg.AWSRegion,
+			"key", key,
+			"signed_scheme", signed.Scheme,
+			"signed_host", signed.Host,
+			"signed_has_signature", signed.Query().Get("X-Amz-Signature") != "",
+			"signed_credential_scope", signed.Query().Get("X-Amz-Credential"),
+			"method", "PUT",
+			"ttl_seconds", int(s.cfg.UploadURLTTL.Seconds()),
+		)
+	}
+
 	if err := s.store.RecordUpload(r.Context(), key, u.ID, body.ContentType, body.Size); err != nil {
 		return err
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{
-		"upload_url": url,
+		"upload_url": presignedURL,
 		"key":        key,
 		"expires_in": int(s.cfg.UploadURLTTL.Seconds()),
 	})

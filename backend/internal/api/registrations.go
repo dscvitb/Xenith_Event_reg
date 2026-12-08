@@ -25,12 +25,12 @@ func (s *Server) createRegistration(w http.ResponseWriter, r *http.Request) erro
 	}
 
 	var in struct {
-		Name         string `json:"name"`
-		RegNumber    string `json:"reg_number"`
-		Year         int    `json:"year"`
-		Branch       string `json:"branch"`
-		Phone        string `json:"phone"`
-		PaymentS3Key string `json:"payment_s3_key"`
+		Name          string `json:"name"`
+		RegNumber     string `json:"reg_number"`
+		Phone         string `json:"phone"`
+		StayType      string `json:"stay_type"`
+		TransactionID string `json:"transaction_id"`
+		PaymentS3Key  string `json:"payment_s3_key"`
 	}
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
@@ -54,12 +54,15 @@ func (s *Server) createRegistration(w http.ResponseWriter, r *http.Request) erro
 	case !phoneRe.MatchString(phone):
 		errs["phone"] = "Enter a 10-digit mobile number."
 	}
-	if in.Year < 1 || in.Year > 4 {
-		errs["year"] = "Select your year."
+	if in.StayType != "HOSTELLER" && in.StayType != "DAY_SCHOLAR" {
+		errs["stay_type"] = "Select hosteller or day scholar."
 	}
-	branch := strings.TrimSpace(in.Branch)
-	if branch == "" || utf8.RuneCountInString(branch) > 60 {
-		errs["branch"] = "Select your branch."
+	txn := strings.TrimSpace(in.TransactionID)
+	switch {
+	case txn == "":
+		errs["transaction_id"] = "Enter the UPI transaction ID."
+	case len(txn) < 6 || len(txn) > 40:
+		errs["transaction_id"] = "Use the alphanumeric ID from your UPI app (6–40 characters)."
 	}
 
 	// The screenshot must be one this user was given an upload URL for,
@@ -80,8 +83,15 @@ func (s *Server) createRegistration(w http.ResponseWriter, r *http.Request) erro
 	}
 
 	created, oldKey, err := s.store.SubmitRegistration(ctx, store.NewRegistration{
-		UserID: u.ID, EventID: ev.ID, Name: strings.TrimSpace(in.Name), Email: u.Email,
-		RegNumber: reg, Year: in.Year, Branch: branch, Phone: phone, PaymentKey: in.PaymentS3Key,
+		UserID:        u.ID,
+		EventID:       ev.ID,
+		Name:          strings.TrimSpace(in.Name),
+		Email:         u.Email,
+		RegNumber:     reg,
+		Phone:         phone,
+		StayType:      in.StayType,
+		TransactionID: txn,
+		PaymentKey:    in.PaymentS3Key,
 	})
 	switch {
 	case errors.Is(err, store.ErrAlreadyRegistered):

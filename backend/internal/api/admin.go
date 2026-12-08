@@ -63,11 +63,13 @@ func (s *Server) exportCSV(w http.ResponseWriter, r *http.Request) error {
 	w.Header().Set("Content-Disposition", `attachment; filename="xenith-registrations.csv"`)
 	cw := csv.NewWriter(w)
 	cw.UseCRLF = true
-	_ = cw.Write([]string{"id", "name", "email", "reg_number", "year", "branch", "phone",
+	_ = cw.Write([]string{"id", "name", "email", "reg_number", "phone",
+		"stay_type", "transaction_id",
 		"status", "checked_in", "checked_in_at", "created_at"})
 	for _, g := range regs {
 		_ = cw.Write([]string{
-			g.ID, csvSafe(g.Name), g.Email, g.RegNumber, strconv.Itoa(g.Year), csvSafe(g.Branch), g.Phone,
+			g.ID, csvSafe(g.Name), g.Email, g.RegNumber, g.Phone,
+			g.StayType, csvSafe(g.TransactionID),
 			g.Status, strconv.FormatBool(g.CheckedIn), fmtTime(g.CheckedInAt), g.CreatedAt.UTC().Format(time.RFC3339),
 		})
 	}
@@ -123,5 +125,21 @@ func (s *Server) removeStaff(w http.ResponseWriter, r *http.Request) error {
 		return notFoundOr(err, "Staff member not found.")
 	}
 	httpx.NoContent(w)
+	return nil
+}
+
+
+func (s *Server) bulkApprove(w http.ResponseWriter, r *http.Request) error {
+	ev, err := s.store.CurrentEvent(r.Context())
+	if err != nil {
+		return err
+	}
+	n, err := s.store.BulkApprove(r.Context(), ev.ID)
+	if err != nil {
+		return err
+	}
+	s.log.Info("registrations.bulk_approve",
+		"event_id", ev.ID, "count", n, "admin", userFrom(r).Email)
+	httpx.JSON(w, http.StatusOK, map[string]any{"approved": n})
 	return nil
 }

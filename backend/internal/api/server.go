@@ -52,7 +52,6 @@ func (s *Server) Router() http.Handler {
 	r.Use(s.accessLog)
 
 	h := func(f httpx.HandlerFunc) http.HandlerFunc { return httpx.Wrap(s.log, f) }
-	student := s.requireRole(models.RoleStudent)
 	staff := s.requireRole(models.RoleVolunteer, models.RoleAdmin)
 	admin := s.requireRole(models.RoleAdmin)
 
@@ -71,7 +70,8 @@ func (s *Server) Router() http.Handler {
 
 		r.With(httprate.LimitByIP(30, time.Minute)).Post("/payments/upload-url", h(s.uploadURL))
 
-		r.With(student).Post("/registrations", h(s.createRegistration))
+		// Allow both students and admins to register
+		r.With(s.requireRole(models.RoleStudent, models.RoleAdmin)).Post("/registrations", h(s.createRegistration))
 		r.Get("/registrations/me", h(s.myRegistration))
 		r.Get("/qr/me", h(s.myQR))
 
@@ -92,6 +92,7 @@ func (s *Server) Router() http.Handler {
 			r.Patch("/registrations/{id}/approve", h(s.approve))
 			r.Patch("/registrations/{id}/reject", h(s.reject))
 			r.Delete("/registrations/{id}", h(s.deleteRegistration))
+			r.Post("/registrations/bulk-approve", h(s.bulkApprove))
 
 			r.Get("/admin/stats", h(s.adminStats))
 			r.Get("/admin/export", h(s.exportCSV))

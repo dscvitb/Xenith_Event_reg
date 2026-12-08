@@ -4,7 +4,7 @@
  * The sticky night bar.
  * - Neon wordmark + amber "2.0" (the sign).
  * - Caps links, pink tube underline under the active one (layoutId="nav-tube").
- * - Role-aware: students see "My ticket" → /dashboard; admin → /admin; volunteer → /scan.
+ * - Role-aware: students see "My ticket" → /dashboard; admin → /admin and /scan; volunteer → /scan.
  * - Signed in: a circle avatar (initial) instead of the email chip. Hover or click
  *   reveals name, email, home link and Sign out.
  * - Phone sheet slides down with a clip-path wipe (menu-wipe).
@@ -28,7 +28,9 @@ const STUDENT_LINKS: NavLink[] = [
 ];
 const ADMIN_LINKS: NavLink[] = [
   { href: "/", label: "The show" },
+   { href: "/dashboard", label: "My ticket" },
   { href: "/admin", label: "Admin" },
+  { href: "/scan", label: "Scanner" }, // <-- Added Scanner for Admins
 ];
 const VOLUNTEER_LINKS: NavLink[] = [
   { href: "/", label: "The show" },

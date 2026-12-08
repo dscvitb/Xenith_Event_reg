@@ -80,7 +80,7 @@ function validateTransactionId(v: string): string | null {
 
 export default function RegisterPage() {
   return (
-    <ProtectedRoute roles={["student"]}>
+    <ProtectedRoute roles={["student", "admin"]}>
       <RegisterFlow />
     </ProtectedRoute>
   );

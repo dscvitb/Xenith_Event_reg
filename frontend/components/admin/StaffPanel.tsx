@@ -1,228 +1,197 @@
 "use client";
 
-/**
- * Staff: who can scan tickets (volunteers) and who can run this desk (admins).
- * Adding an email gives that college account the role the next time it signs in.
- */
 import { useState } from "react";
-import type { FormEvent } from "react";
-import { AnimatePresence, motion } from "motion/react";
-import { toast } from "@/components/ui/Toast";
-import {
-  Alert,
-  Badge,
-  Button,
-  Card,
-  CardBody,
-  CardHeader,
-  EmptyState,
-  Field,
-  Input,
-  Modal,
-  Select,
-  Skeleton,
-} from "@/components/ui/ui";
-import { useApi } from "@/hooks/useApi";
-import { useAuth } from "@/hooks/useAuth";
+import { motion } from "motion/react";
 import { api } from "@/lib/api";
-import { config } from "@/lib/config";
+import { useApi } from "@/hooks/useApi";
 import { getErrorMessage } from "@/lib/errors";
-import { formatDate, isCollegeEmail, isValidEmail } from "@/lib/utils";
+import { cn, formatDateTime } from "@/lib/utils";
+import { toast } from "@/components/ui/Toast";
+import { Alert, Button, Card, CardBody, CardHeader, Input, Select, Skeleton } from "@/components/ui/ui";
 import type { Volunteer } from "@/types";
+import { useAuth } from "@/hooks/useAuth";
 
 export default function StaffPanel() {
-  const { user } = useAuth();
-  const staff = useApi<Volunteer[]>(() => api.admin.volunteers.list(), []);
+  const { user: currentUser } = useAuth();
+  const list = useApi<Volunteer[]>(() => api.admin.volunteers.list(), []);
+  
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<Volunteer["role"]>("volunteer");
-  const [emailError, setEmailError] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
-  const [removing, setRemoving] = useState<Volunteer | null>(null);
-  const [busyRemove, setBusyRemove] = useState(false);
+  const [role, setRole] = useState<"volunteer" | "admin">("volunteer");
+  const [busy, setBusy] = useState(false);
 
-  async function handleAdd(e: FormEvent) {
+  const volunteers = list.data?.filter((v) => v.role === "volunteer") ?? [];
+  const admins = list.data?.filter((v) => v.role === "admin") ?? [];
+
+  async function handleAdd(e: React.FormEvent) {
     e.preventDefault();
-    const value = email.trim().toLowerCase();
-    if (!isValidEmail(value)) return setEmailError("Enter a valid email address.");
-    if (!isCollegeEmail(value)) return setEmailError(`Must be an @${config.collegeDomain} email.`);
-    setEmailError(null);
-    setAdding(true);
+    const targetEmail = email.trim().toLowerCase();
+    if (!targetEmail) return;
+
+    // Check if the user is already in the list
+    const existing = list.data?.find((u) => u.email.toLowerCase() === targetEmail);
+    if (existing) {
+      if (existing.role === "admin") {
+        toast.info("Already an admin", "This person already has full desk access.");
+        return;
+      }
+      if (existing.role === "volunteer" && role === "volunteer") {
+        toast.info("Already on staff", "This person is already a volunteer.");
+        return;
+      }
+      // If existing.role === "volunteer" and role === "admin", we let it pass to the API to promote them.
+    }
+
+    setBusy(true);
     try {
-      const added = await api.admin.volunteers.add(value, role);
-      staff.setData((prev) => [...(prev ?? []), added]);
+      await api.admin.volunteers.add(targetEmail, role);
+      toast.success(
+        role === "admin" ? "Admin added" : "Volunteer added", 
+        "They can sign in with this email."
+      );
       setEmail("");
-      toast.success(`${added.email} is now ${added.role === "admin" ? "an admin" : "a volunteer"}`, "The role applies the next time they sign in.");
+      void list.refresh();
     } catch (err) {
-      setEmailError(getErrorMessage(err));
+      toast.error("Couldn't add", getErrorMessage(err));
     } finally {
-      setAdding(false);
+      setBusy(false);
     }
   }
 
-  async function handleRemove() {
-    if (!removing) return;
-    setBusyRemove(true);
+  async function handleRemove(id: string) {
     try {
-      await api.admin.volunteers.remove(removing.id);
-      staff.setData((prev) => prev?.filter((s) => s.id !== removing.id));
-      toast.success(`Removed ${removing.email}`, "They're a regular student account again.");
-      setRemoving(null);
+      await api.admin.volunteers.remove(id);
+      toast.success("Removed");
+      void list.refresh();
     } catch (err) {
       toast.error("Couldn't remove", getErrorMessage(err));
-    } finally {
-      setBusyRemove(false);
     }
   }
 
-  const list = staff.data ?? [];
-  const admins = list.filter((s) => s.role === "admin").length;
-
   return (
-    <div className="grid gap-8 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
+    <div className="grid gap-6 md:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
+      {/* Add Staff Form */}
       <Card className="self-start">
         <CardHeader
           title="Add staff"
-          description="Volunteers scan tickets at the door. Admins get this whole desk."
+          description="Admins get full desk access (including the scanner). Volunteers only get the scanner."
         />
         <CardBody>
-          <form onSubmit={handleAdd} noValidate className="space-y-4">
-            <Field label="College email" error={emailError}>
-              {(p) => (
-                <Input
-                  {...p}
-                  type="email"
-                  inputMode="email"
-                  autoComplete="off"
-                  placeholder={`name@${config.collegeDomain}`}
-                  value={email}
-                  onChange={(e) => {
-                    setEmail(e.target.value);
-                    if (emailError) setEmailError(null);
-                  }}
-                />
-              )}
-            </Field>
-            <Field label="Role">
-              {(p) => (
-                <Select {...p} value={role} onChange={(e) => setRole(e.target.value as Volunteer["role"])}>
-                  <option value="volunteer">Volunteer (scanner only)</option>
-                  <option value="admin">Admin (full access)</option>
-                </Select>
-              )}
-            </Field>
-            <Button type="submit" fullWidth loading={adding}>
-              Add {role}
+          <form onSubmit={handleAdd} className="space-y-4">
+            <div>
+              <label htmlFor="staff-email" className="caps mb-2 block text-[0.6875rem] text-muted">
+                College email
+              </label>
+              <Input
+                id="staff-email"
+                type="email"
+                placeholder="name@vitbhopal.ac.in"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+              />
+            </div>
+
+            <div>
+              <label htmlFor="staff-role" className="caps mb-2 block text-[0.6875rem] text-muted">
+                Role
+              </label>
+              <Select
+                id="staff-role"
+                value={role}
+                onChange={(e) => setRole(e.target.value as "volunteer" | "admin")}
+              >
+                <option value="volunteer">Volunteer (scanner only)</option>
+                <option value="admin">Admin (full desk + scanner)</option>
+              </Select>
+            </div>
+
+            <Button type="submit" fullWidth loading={busy} disabled={!email.trim()}>
+              Add {role === "admin" ? "admin" : "volunteer"}
             </Button>
           </form>
         </CardBody>
       </Card>
 
-      <Card>
+      {/* Team List */}
+      <Card className="self-start">
         <CardHeader
           title="Team"
           description={
-            staff.data ? `${list.length - admins} volunteer${list.length - admins === 1 ? "" : "s"}, ${admins} admin${admins === 1 ? "" : "s"}` : undefined
+            list.data
+              ? `${volunteers.length} volunteer${volunteers.length === 1 ? "" : "s"}, ${admins.length} admin${admins.length === 1 ? "" : "s"}`
+              : "Loading…"
           }
         />
-        {staff.error && !staff.data ? (
-          <CardBody>
-            <Alert
-              tone="danger"
-              title="Couldn't load staff"
-              action={
-                <Button size="sm" variant="secondary" onClick={() => void staff.refresh()}>
-                  Retry
-                </Button>
-              }
-            >
-              {getErrorMessage(staff.error)}
-            </Alert>
-          </CardBody>
-        ) : !staff.data ? (
-          <div className="divide-y divide-mist">
-            {Array.from({ length: 3 }, (_, i) => (
-              <div key={i} className="flex items-center gap-4 px-5 py-4">
-                <Skeleton className="size-9 rounded-full" />
-                <Skeleton className="h-4 w-48" />
-              </div>
-            ))}
-          </div>
-        ) : list.length === 0 ? (
-          <EmptyState title="No staff yet" description="Add the volunteers who'll scan tickets at the entrance." />
-        ) : (
-          <ul className="divide-y divide-mist/70">
-            <AnimatePresence initial={false}>
-              {[...list]
-                .sort((a, b) => (a.role === b.role ? a.email.localeCompare(b.email) : a.role === "admin" ? -1 : 1))
-                .map((s) => {
-                  const isMe = s.id === user?.id || s.email === user?.email;
-                  return (
-                    <motion.li
-                      key={s.id}
-                      layout
-                      initial={{ opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: "auto" }}
-                      exit={{ opacity: 0, height: 0 }}
-                      transition={{ duration: 0.3 }}
-                      className="overflow-hidden"
-                    >
-                      <div className="flex items-center gap-4 px-5 py-3.5">
-                        <span
-                          aria-hidden
-                          className="font-display grid size-9 shrink-0 place-items-center rounded-full border border-mist bg-fog text-lg text-spot"
-                        >
-                          {(s.name || s.email).charAt(0)}
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-semibold">
-                            {s.name}
-                            {isMe && <span className="ml-2 text-xs font-normal text-muted">(you)</span>}
-                          </p>
-                          <p className="truncate font-mono text-xs text-muted">{s.email}</p>
-                        </div>
-                        <Badge tone={s.role === "admin" ? "primary" : "info"}>{s.role}</Badge>
-                        <span className="tabular hidden w-24 text-right text-xs text-muted sm:block">
-                          {formatDate(s.created_at)}
-                        </span>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="hover:text-signal"
-                          disabled={isMe}
-                          title={isMe ? "You can't remove yourself" : undefined}
-                          onClick={() => setRemoving(s)}
-                        >
-                          Remove
-                        </Button>
+        <CardBody className="p-0">
+          {list.error ? (
+            <div className="p-5">
+              <Alert tone="danger" title="Couldn't load staff">
+                {getErrorMessage(list.error)}
+              </Alert>
+            </div>
+          ) : !list.data ? (
+            <div className="space-y-4 p-5">
+              {Array.from({ length: 3 }, (_, i) => (
+                <div key={i} className="flex items-center gap-4">
+                  <Skeleton className="size-10 rounded-full" />
+                  <div className="space-y-1">
+                    <Skeleton className="h-4 w-40" />
+                    <Skeleton className="h-3 w-32" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : list.data.length === 0 ? (
+            <div className="p-8 text-center text-sm text-muted">No staff added yet.</div>
+          ) : (
+            <ul className="divide-y divide-mist">
+              {list.data.map((v) => {
+                const isMe = v.id === currentUser?.id;
+                return (
+                  <li key={v.id} className="flex flex-wrap items-center justify-between gap-4 p-4 hover:bg-fog/30">
+                    <div className="flex items-center gap-4">
+                      <span className="grid size-10 shrink-0 place-items-center rounded-full border border-mist bg-surface font-display text-lg text-spot">
+                        {v.name.charAt(0)}
+                      </span>
+                      <div>
+                        <p className="font-semibold text-ink">
+                          {v.name} {isMe && <span className="text-xs font-normal text-muted">(you)</span>}
+                        </p>
+                        <p className="font-mono text-xs text-muted">{v.email}</p>
                       </div>
-                    </motion.li>
-                  );
-                })}
-            </AnimatePresence>
-          </ul>
-        )}
-      </Card>
+                    </div>
 
-      <Modal
-        open={!!removing}
-        onClose={() => setRemoving(null)}
-        title="Remove from staff?"
-        description={
-          removing
-            ? `${removing.email} goes back to a regular student account and loses ${removing.role === "admin" ? "admin access" : "the scanner"}.`
-            : undefined
-        }
-        footer={
-          <>
-            <Button variant="ghost" onClick={() => setRemoving(null)} disabled={busyRemove}>
-              Cancel
-            </Button>
-            <Button variant="danger" loading={busyRemove} onClick={handleRemove}>
-              Remove
-            </Button>
-          </>
-        }
-      />
+                    <div className="flex items-center gap-4">
+                      <span
+                        className={cn(
+                          "caps rounded-full px-3 py-1 text-[0.625rem]",
+                          v.role === "admin"
+                            ? "bg-neon/15 text-neon"
+                            : "border border-mist text-ink-soft",
+                        )}
+                      >
+                        {v.role === "admin" ? "Admin" : "Volunteer"}
+                      </span>
+                      <span className="hidden tabular text-xs text-muted sm:block">
+                        {formatDateTime(v.created_at)}
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={isMe}
+                        onClick={() => void handleRemove(v.id)}
+                        className="text-signal hover:bg-signal/10 hover:text-signal disabled:opacity-30"
+                      >
+                        Remove
+                      </Button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </CardBody>
+      </Card>
     </div>
   );
 }
