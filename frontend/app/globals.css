@@ -166,6 +166,49 @@
   96% { opacity: 0.8; }
 }
 
+/* Navbar's bottom edge: a string of tiny marquee bulbs with a slow wave of light chasing across */
+@utility bulb-edge {
+  background: radial-gradient(circle, rgb(255 196 107 / 0.2) 1px, transparent 1.6px) 0 50% / 14px 4px repeat-x;
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(circle, rgb(255 222 170) 1.2px, transparent 1.9px) 0 50% / 14px 4px repeat-x;
+    filter: drop-shadow(0 0 3px rgb(255 196 107 / 0.95));
+    mask-image: linear-gradient(90deg, transparent, #000 40%, #000 60%, transparent);
+    mask-size: 28% 100%;
+    mask-repeat: no-repeat;
+    mask-position: -50% 0;
+    animation: bulb-chase 7s linear infinite;
+  }
+}
+
+@keyframes bulb-chase {
+  from { mask-position: -50% 0; }
+  to { mask-position: 150% 0; }
+}
+
+/* A neon tube catching for a second: used on hover of the wordmark */
+@keyframes neon-flicker {
+  0%, 100% { opacity: 1; }
+  12% { opacity: 0.25; }
+  18% { opacity: 1; }
+  30% { opacity: 0.5; }
+  36% { opacity: 1; }
+}
+
+/* The "on air" light: registration is open */
+@keyframes on-air {
+  0%, 100% { box-shadow: 0 0 0 0 rgb(255 62 154 / 0.7), 0 0 6px 1px rgb(255 62 154 / 0.8); }
+  60% { box-shadow: 0 0 0 6px rgb(255 62 154 / 0), 0 0 6px 1px rgb(255 62 154 / 0.8); }
+}
+
+/* The scanner's sweep line, top to bottom of the frame and back */
+@keyframes scan {
+  0%, 100% { top: 0; }
+  50% { top: calc(100% - 4px); }
+}
+
 /* A tube that occasionally stutters, long after the sign has warmed up */
 @utility buzz {
   animation: neon-buzz 7s linear infinite;
