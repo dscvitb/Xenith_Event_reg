@@ -30,6 +30,7 @@ func (s *Server) createRegistration(w http.ResponseWriter, r *http.Request) erro
 		Phone         string `json:"phone"`
 		StayType      string `json:"stay_type"`
 		TransactionID string `json:"transaction_id"`
+		Referral      string `json:"referral"`
 		PaymentS3Key  string `json:"payment_s3_key"`
 	}
 	if err := httpx.Decode(r, &in); err != nil {
@@ -65,6 +66,12 @@ func (s *Server) createRegistration(w http.ResponseWriter, r *http.Request) erro
 		errs["transaction_id"] = "Use the alphanumeric ID from your UPI app (6–40 characters)."
 	}
 
+	// The referral code is optional, but if provided it shouldn't be massive.
+	referral := strings.TrimSpace(in.Referral)
+	if utf8.RuneCountInString(referral) > 50 {
+		errs["referral"] = "Referral code is too long (max 50 characters)."
+	}
+
 	// The screenshot must be one this user was given an upload URL for,
 	// and it must really be in the bucket, as an image, within the size limit.
 	if in.PaymentS3Key == "" {
@@ -91,6 +98,7 @@ func (s *Server) createRegistration(w http.ResponseWriter, r *http.Request) erro
 		Phone:         phone,
 		StayType:      in.StayType,
 		TransactionID: txn,
+		Referral:      referral,
 		PaymentKey:    in.PaymentS3Key,
 	})
 	switch {

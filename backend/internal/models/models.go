@@ -43,6 +43,7 @@ type Registration struct {
 	Phone         string     `json:"phone"`
 	StayType      string     `json:"stay_type"`
 	TransactionID string     `json:"transaction_id"`
+	Referral      string     `json:"referral"`
 	PaymentS3Key  string     `json:"payment_s3_key"`
 	Status        string     `json:"status"`
 	RejectReason  *string    `json:"reject_reason"`

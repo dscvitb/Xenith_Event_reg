@@ -58,6 +58,7 @@ const FIELD_KEYS = [
   "phone",
   "stay_type",
   "transaction_id",
+  "referral",
   "payment_s3_key",
 ];
 
@@ -159,6 +160,7 @@ function RegisterForm({ event, previous }: { event: Event; previous: Registratio
     stay_type: prevStayType,
     phone: previous?.phone ?? "",
     transaction_id: prevTxnId,
+    referral: "",
   });
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -265,6 +267,7 @@ function RegisterForm({ event, previous }: { event: Event; previous: Registratio
         stay_type: form.stay_type,
         phone: normalizePhone(form.phone),
         transaction_id: form.transaction_id.trim(),
+        referral: form.referral.trim() || undefined,
         payment_s3_key: key,
       } as Parameters<typeof api.registrations.create>[0]);
       setRegistration(reg);
@@ -357,23 +360,37 @@ function RegisterForm({ event, previous }: { event: Event; previous: Registratio
                     </Field>
                   </div>
 
-                  <Field label="Hosteller / Day Scholar" required error={errors.stay_type}>
-                    {(p) => (
-                      <Select
-                        {...p}
-                        id="reg-stay_type"
-                        value={form.stay_type}
-                        onChange={(e) => set("stay_type", e.target.value)}
-                      >
-                        <option value="">Select</option>
-                        {STAY_TYPES.map((s) => (
-                          <option key={s.value} value={s.value}>
-                            {s.label}
-                          </option>
-                        ))}
-                      </Select>
-                    )}
-                  </Field>
+                  <div className="grid gap-5 sm:grid-cols-2">
+                    <Field label="Hosteller / Day Scholar" required error={errors.stay_type}>
+                      {(p) => (
+                        <Select
+                          {...p}
+                          id="reg-stay_type"
+                          value={form.stay_type}
+                          onChange={(e) => set("stay_type", e.target.value)}
+                        >
+                          <option value="">Select</option>
+                          {STAY_TYPES.map((s) => (
+                            <option key={s.value} value={s.value}>
+                              {s.label}
+                            </option>
+                          ))}
+                        </Select>
+                      )}
+                    </Field>
+                    <Field label="Referral code" error={errors.referral} hint="Optional. If a club member referred you.">
+                      {(p) => (
+                        <Input
+                          {...p}
+                          id="reg-referral"
+                          autoComplete="off"
+                          value={form.referral}
+                          maxLength={50}
+                          onChange={(e) => set("referral", e.target.value)}
+                        />
+                      )}
+                    </Field>
+                  </div>
 
                   <Button type="button" size="lg" fullWidth onClick={handleContinue}>
                     Continue to payment
