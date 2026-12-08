@@ -42,14 +42,16 @@ func (s *Server) Router() http.Handler {
 	}
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.Timeout(30 * time.Second))
-	
-	// Add standard security headers.
+
+	// ULTRA SECURE: Standard security headers + hide server identity
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("X-Content-Type-Options", "nosniff")
 			w.Header().Set("X-Frame-Options", "DENY")
 			w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
 			w.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+			w.Header().Del("Server") // Don't leak that we use Go
+			w.Header().Set("X-Powered-By", "Xenith-Ultra")
 			next.ServeHTTP(w, r)
 		})
 	})
@@ -77,6 +79,15 @@ func (s *Server) Router() http.Handler {
 	r.Group(func(r chi.Router) {
 		r.Use(s.authenticate)
 
+		// ULTRA SECURE: Prevent browsers from caching sensitive PII (back-button data theft)
+		r.Use(func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
+				w.Header().Set("Pragma", "no-cache")
+				next.ServeHTTP(w, r)
+			})
+		})
+
 		r.Get("/auth/me", h(s.me))
 		r.Post("/auth/logout", h(s.logout))
 
@@ -88,8 +99,9 @@ func (s *Server) Router() http.Handler {
 			httprate.LimitByIP(5, time.Minute),
 		).Post("/registrations", h(s.createRegistration))
 		
-		r.Get("/registrations/me", h(s.myRegistration))
-		r.Get("/qr/me", h(s.myQR))
+		// ULTRA SECURE: Rate limit QR generation to prevent CPU exhaustion
+		r.With(httprate.LimitByIP(15, time.Minute)).Get("/registrations/me", h(s.myRegistration))
+		r.With(httprate.LimitByIP(10, time.Minute)).Get("/qr/me", h(s.myQR))
 
 		r.With(staff).Post("/scan", h(s.scan))
 		r.With(staff).Get("/scan/stats", h(s.scanStats))
