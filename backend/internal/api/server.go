@@ -25,7 +25,7 @@ type Server struct {
 	log      *slog.Logger
 	store    *store.Store
 	sessions *auth.Sessions
-	fb       *auth.FirebaseVerifier // nil when only demo auth is enabled
+	fb       *auth.FirebaseVerifier
 	files    *storage.S3
 }
 
@@ -38,10 +38,22 @@ func (s *Server) Router() http.Handler {
 
 	r.Use(middleware.RequestID)
 	if s.cfg.TrustProxy {
-		r.Use(middleware.RealIP) // behind an ALB / reverse proxy
+		r.Use(middleware.RealIP)
 	}
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.Timeout(30 * time.Second))
+	
+	// Add standard security headers.
+	r.Use(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.Header().Set("X-Frame-Options", "DENY")
+			w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
+			w.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+			next.ServeHTTP(w, r)
+		})
+	})
+
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins:   s.cfg.AllowedOrigins,
 		AllowedMethods:   []string{"GET", "POST", "PATCH", "DELETE", "OPTIONS"},
@@ -70,8 +82,12 @@ func (s *Server) Router() http.Handler {
 
 		r.With(httprate.LimitByIP(30, time.Minute)).Post("/payments/upload-url", h(s.uploadURL))
 
-		// Allow both students and admins to register
-		r.With(s.requireRole(models.RoleStudent, models.RoleAdmin)).Post("/registrations", h(s.createRegistration))
+		// ULTRA SECURE: Rate limit registration to prevent spam/DoS
+		r.With(
+			s.requireRole(models.RoleStudent, models.RoleAdmin),
+			httprate.LimitByIP(5, time.Minute),
+		).Post("/registrations", h(s.createRegistration))
+		
 		r.Get("/registrations/me", h(s.myRegistration))
 		r.Get("/qr/me", h(s.myQR))
 
@@ -123,7 +139,6 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) error {
 
 var uuidRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
-// pathID returns the {id} URL param, or a 404 if it isn't a UUID.
 func pathID(r *http.Request) (string, error) {
 	id := chi.URLParam(r, "id")
 	if !uuidRe.MatchString(id) {

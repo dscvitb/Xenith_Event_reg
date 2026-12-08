@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -210,11 +211,15 @@ func scanReg(row pgx.Row) (*models.Registration, error) {
 	if r.Phone != "" {
 		if dec, err := crypto.Decrypt(r.Phone); err == nil {
 			r.Phone = dec
+		} else {
+			slog.Error("failed to decrypt phone", "reg_id", r.ID, "err", err)
 		}
 	}
 	if r.TransactionID != "" {
 		if dec, err := crypto.Decrypt(r.TransactionID); err == nil {
 			r.TransactionID = dec
+		} else {
+			slog.Error("failed to decrypt transaction_id", "reg_id", r.ID, "err", err)
 		}
 	}
 
@@ -237,11 +242,7 @@ type NewRegistration struct {
 	Referral                                string
 }
 
-// SubmitRegistration inserts a registration, or replaces the student's earlier
-// REJECTED one (resubmission). It returns the previous screenshot key, if any,
-// so the caller can delete that object.
 func (s *Store) SubmitRegistration(ctx context.Context, in NewRegistration) (*models.Registration, string, error) {
-	// Encrypt sensitive fields before saving
 	encPhone, err := crypto.Encrypt(in.Phone)
 	if err != nil {
 		return nil, "", fmt.Errorf("encrypt phone: %w", err)
@@ -314,10 +315,6 @@ func (s *Store) SubmitRegistration(ctx context.Context, in NewRegistration) (*mo
 	return reg, oldKey, nil
 }
 
-// BulkApprove approves every PENDING registration for an event in one
-// statement. A QR token is generated for each row that doesn't already have
-// one, so bulk-approved tickets are indistinguishable from individually
-// approved ones. Returns the number of rows approved.
 func (s *Store) BulkApprove(ctx context.Context, eventID string) (int64, error) {
 	tag, err := s.db.Exec(ctx, `
 		UPDATE registrations
@@ -334,11 +331,11 @@ func (s *Store) BulkApprove(ctx context.Context, eventID string) (int64, error) 
 
 type RegFilter struct {
 	EventID   string
-	Status    string // "" = any
+	Status    string
 	Search    string
 	CheckedIn *bool
 	Page      int
-	PageSize  int // 0 = no paging (used by CSV export)
+	PageSize  int
 }
 
 var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
@@ -357,7 +354,6 @@ func (f RegFilter) where() (string, []any) {
 		add("checked_in = ?", *f.CheckedIn)
 	}
 	// Note: Phone and TransactionID are encrypted and cannot be searched in SQL.
-	// We only search the unencrypted fields here, and handle the rest in memory.
 	if f.Search != "" {
 		add("(name ILIKE ? OR email ILIKE ? OR reg_number ILIKE ? OR referral ILIKE ?)",
 			"%"+likeEscaper.Replace(f.Search)+"%")
@@ -369,7 +365,6 @@ func (s *Store) ListRegistrations(ctx context.Context, f RegFilter) ([]models.Re
 	where, args := f.where()
 
 	q := `SELECT ` + regCols + ` FROM registrations WHERE ` + where
-	// Always sort by created_at DESC for the admin UI
 	q += ` ORDER BY created_at DESC, id`
 
 	rows, err := s.db.Query(ctx, q, args...)
@@ -385,8 +380,7 @@ func (s *Store) ListRegistrations(ctx context.Context, f RegFilter) ([]models.Re
 			return nil, 0, err
 		}
 
-		// In-memory search for encrypted fields (Phone / TransactionID)
-		// and to double-check the unencrypted fields.
+		// In-memory search for encrypted fields
 		if f.Search != "" {
 			searchLower := strings.ToLower(f.Search)
 			match := strings.Contains(strings.ToLower(r.Name), searchLower) ||
@@ -408,7 +402,6 @@ func (s *Store) ListRegistrations(ctx context.Context, f RegFilter) ([]models.Re
 
 	total := len(out)
 
-	// Apply pagination in memory (since we had to filter encrypted fields)
 	if f.PageSize > 0 {
 		start := (f.Page - 1) * f.PageSize
 		if start >= total {
@@ -437,13 +430,12 @@ func (s *Store) Reject(ctx context.Context, id, reason string) (*models.Registra
 		WHERE id = $1::uuid AND checked_in = false RETURNING `+regCols, id, reason))
 	if errors.Is(err, ErrNotFound) {
 		if _, e := s.RegistrationByID(ctx, id); e == nil {
-			return nil, ErrCheckedIn // it exists, so it was blocked by the checked_in guard
+			return nil, ErrCheckedIn
 		}
 	}
 	return reg, err
 }
 
-// DeleteRegistration removes the row and returns its screenshot key.
 func (s *Store) DeleteRegistration(ctx context.Context, id string) (string, error) {
 	var key string
 	err := s.db.QueryRow(ctx, `DELETE FROM registrations WHERE id = $1::uuid RETURNING payment_s3_key`, id).Scan(&key)
@@ -453,7 +445,6 @@ func (s *Store) DeleteRegistration(ctx context.Context, id string) (string, erro
 	return key, err
 }
 
-// CheckIn is a single atomic UPDATE: of two simultaneous scans, only one wins.
 func (s *Store) CheckIn(ctx context.Context, token string) (*models.Registration, error) {
 	reg, err := scanReg(s.db.QueryRow(ctx, `
 		UPDATE registrations SET checked_in = true, checked_in_at = now(), updated_at = now()
@@ -492,7 +483,6 @@ func (s *Store) AdminStats(ctx context.Context, eventID string) (*models.AdminSt
 	return &st, err
 }
 
-// NameFromEmail turns "riya.sharma23@x" into "Riya Sharma".
 func NameFromEmail(email string) string {
 	local := email
 	if i := strings.Index(email, "@"); i >= 0 {
