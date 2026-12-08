@@ -4,8 +4,9 @@
  * Student dashboard: registration status and, once approved, the QR ticket.
  * The QR sits on a white tile (scanners need dark on light), never on the night ground.
  */
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import ProtectedRoute from "@/components/ProtectedRoute";
+import StoryCard from "@/components/StoryCard";
 import {
   Alert,
   Arrow,
@@ -231,120 +232,6 @@ function TicketCard({ reg }: { reg: Registration }) {
             )}
           </>
         )}
-      </CardBody>
-    </Card>
-  );
-}
-
-/* 1080x1920 story card. No QR, reg number, phone or email: the card is public. */
-type StoryProps = { name: string; eventName: string; date: string; venue: string };
-
-const W = 1080;
-const H = 1920;
-
-function drawCard({ name, eventName, date, venue }: StoryProps): string {
-  const canvas = document.createElement("canvas");
-  canvas.width = W;
-  canvas.height = H;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return "";
-  const font = getComputedStyle(document.body).fontFamily || "sans-serif";
-
-  // Shrinks the font until the text fits on one line
-  const text = (value: string, y: number, size: number, color: string, weight = 700, max = 840) => {
-    let s = size;
-    do {
-      ctx.font = `${weight} ${s}px ${font}`;
-      s -= 2;
-    } while (ctx.measureText(value).width > max && s > 20);
-    ctx.fillStyle = color;
-    ctx.fillText(value, W / 2, y, max);
-  };
-
-  const bg = ctx.createLinearGradient(0, 0, W, H);
-  bg.addColorStop(0, "#1b1046");
-  bg.addColorStop(1, "#05030f");
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, W, H);
-  ctx.textAlign = "center";
-
-  text("I'm going to", 340, 56, "#c9c2ee", 500);
-  text(eventName, 490, 150, "#ffffff", 800, 940);
-
-  // Ticket shape with side notches and a tear line
-  ctx.fillStyle = "#ffd166";
-  ctx.beginPath();
-  ctx.roundRect(90, 640, 900, 800, 48);
-  ctx.fill();
-  ctx.fillStyle = "#120b30";
-  for (const x of [90, 990]) {
-    ctx.beginPath();
-    ctx.arc(x, 1100, 46, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.strokeStyle = "#120b30";
-  ctx.lineWidth = 4;
-  ctx.setLineDash([18, 18]);
-  ctx.beginPath();
-  ctx.moveTo(160, 1100);
-  ctx.lineTo(920, 1100);
-  ctx.stroke();
-
-  text(name, 850, 96, "#120b30", 800, 780);
-  text("has a ticket", 950, 48, "#120b30", 500);
-  text(date, 1240, 52, "#120b30", 700, 780);
-  text(venue, 1330, 48, "#120b30", 500, 780);
-
-  text("See you there!", 1600, 64, "#ffffff");
-
-  return canvas.toDataURL("image/png");
-}
-
-function StoryCard({ name, eventName, date, venue }: StoryProps) {
-  const [image, setImage] = useState("");
-
-  useEffect(() => {
-    let active = true;
-    void document.fonts.ready.then(() => {
-      if (active) setImage(drawCard({ name, eventName, date, venue }));
-    });
-    return () => {
-      active = false;
-    };
-  }, [name, eventName, date, venue]);
-
-  if (!image) return null;
-
-  const fileName = "my-story-card.png";
-  const download = () => downloadDataUrl(image, fileName);
-
-  const share = async () => {
-    try {
-      const blob = await (await fetch(image)).blob();
-      const file = new File([blob], fileName, { type: "image/png" });
-      if (navigator.canShare?.({ files: [file] })) {
-        await navigator.share({ files: [file] });
-      } else {
-        download();
-      }
-    } catch (e) {
-      // User closed the share sheet: do nothing. Otherwise fall back to download.
-      if ((e as Error).name !== "AbortError") download();
-    }
-  };
-
-  return (
-    <Card>
-      <CardHeader title="Share on your story" description="Safe to post. It has no QR or personal details except your name." />
-      <CardBody className="flex flex-col items-center gap-4">
-        {/* eslint-disable-next-line @next/next/no-img-element -- canvas data: URL */}
-        <img src={image} alt="Preview of your story card" className="w-56 rounded-xl" />
-        <div className="flex flex-wrap justify-center gap-3">
-          <Button onClick={() => void share()}>Share</Button>
-          <Button variant="secondary" onClick={download}>
-            Download card
-          </Button>
-        </div>
       </CardBody>
     </Card>
   );
