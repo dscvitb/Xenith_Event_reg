@@ -194,13 +194,13 @@ func (s *Store) DeleteUpload(ctx context.Context, key string) error {
 // ---------- Registrations ----------
 
 const regCols = `id::text, user_id::text, event_id::text, name, email, reg_number, phone,
-	stay_type, transaction_id, payment_s3_key, status, reject_reason, qr_token,
+	stay_type, transaction_id, referral, payment_s3_key, status, reject_reason, qr_token,
 	checked_in, checked_in_at, created_at, updated_at`
 
 func scanReg(row pgx.Row) (*models.Registration, error) {
 	var r models.Registration
 	err := row.Scan(&r.ID, &r.UserID, &r.EventID, &r.Name, &r.Email, &r.RegNumber, &r.Phone,
-		&r.StayType, &r.TransactionID, &r.PaymentS3Key,
+		&r.StayType, &r.TransactionID, &r.Referral, &r.PaymentS3Key,
 		&r.Status, &r.RejectReason, &r.QRToken, &r.CheckedIn, &r.CheckedInAt, &r.CreatedAt, &r.UpdatedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -224,6 +224,7 @@ type NewRegistration struct {
 	UserID, EventID, Name, Email, RegNumber string
 	Phone, PaymentKey                       string
 	StayType, TransactionID                 string
+	Referral                                string
 }
 
 // SubmitRegistration inserts a registration, or replaces the student's earlier
@@ -248,11 +249,11 @@ func (s *Store) SubmitRegistration(ctx context.Context, in NewRegistration) (*mo
 		reg, err = scanReg(tx.QueryRow(ctx, `
 			INSERT INTO registrations
 				(user_id, event_id, name, email, reg_number, phone,
-				 stay_type, transaction_id, payment_s3_key)
-			VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9)
+				 stay_type, transaction_id, referral, payment_s3_key)
+			VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10)
 			RETURNING `+regCols,
 			in.UserID, in.EventID, in.Name, in.Email, in.RegNumber, in.Phone,
-			in.StayType, in.TransactionID, in.PaymentKey))
+			in.StayType, in.TransactionID, in.Referral, in.PaymentKey))
 	case err != nil:
 		return nil, "", err
 	default:
@@ -265,12 +266,12 @@ func (s *Store) SubmitRegistration(ctx context.Context, in NewRegistration) (*mo
 		reg, err = scanReg(tx.QueryRow(ctx, `
 			UPDATE registrations SET
 				name=$2, reg_number=$3, phone=$4,
-				stay_type=$5, transaction_id=$6, payment_s3_key=$7,
+				stay_type=$5, transaction_id=$6, referral=$7, payment_s3_key=$8,
 				status='PENDING', reject_reason=NULL, qr_token=NULL,
 				checked_in=false, checked_in_at=NULL, updated_at=now()
 			WHERE id = $1::uuid RETURNING `+regCols,
 			existingID, in.Name, in.RegNumber, in.Phone,
-			in.StayType, in.TransactionID, in.PaymentKey))
+			in.StayType, in.TransactionID, in.Referral, in.PaymentKey))
 	}
 	if err != nil {
 		switch constraintOf(err) {
@@ -338,7 +339,7 @@ func (f RegFilter) where() (string, []any) {
 		add("checked_in = ?", *f.CheckedIn)
 	}
 	if f.Search != "" {
-		add("(name ILIKE ? OR email ILIKE ? OR reg_number ILIKE ? OR phone ILIKE ? OR transaction_id ILIKE ?)",
+		add("(name ILIKE ? OR email ILIKE ? OR reg_number ILIKE ? OR phone ILIKE ? OR transaction_id ILIKE ? OR referral ILIKE ?)",
 			"%"+likeEscaper.Replace(f.Search)+"%")
 	}
 	return strings.Join(conds, " AND "), args
