@@ -15,8 +15,9 @@ type Config struct {
 
 	DatabaseURL string
 
-	JWTSecret  string
-	SessionTTL time.Duration
+	JWTSecret     string
+	SessionTTL    time.Duration
+	EncryptionKey string
 
 	CollegeDomain     string
 	FirebaseProjectID string
@@ -40,6 +41,7 @@ func Load() (*Config, error) {
 		DatabaseURL:       os.Getenv("DATABASE_URL"),
 		JWTSecret:         os.Getenv("JWT_SECRET"),
 		SessionTTL:        time.Duration(getInt("SESSION_TTL_HOURS", 168)) * time.Hour,
+		EncryptionKey:     os.Getenv("ENCRYPTION_KEY"),
 		CollegeDomain:     strings.ToLower(get("COLLEGE_DOMAIN", "vitbhopal.ac.in")),
 		FirebaseProjectID: os.Getenv("FIREBASE_PROJECT_ID"),
 		AllowDemoAuth:     getBool("AUTH_ALLOW_DEMO", false),
@@ -59,6 +61,9 @@ func Load() (*Config, error) {
 	}
 	if len(c.JWTSecret) < 32 {
 		errs = append(errs, errors.New("JWT_SECRET is required and must be at least 32 characters"))
+	}
+	if c.EncryptionKey == "" {
+		errs = append(errs, errors.New("ENCRYPTION_KEY is required"))
 	}
 	if c.S3Bucket == "" {
 		errs = append(errs, errors.New("S3_BUCKET is required"))

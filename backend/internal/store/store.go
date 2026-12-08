@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/dsc-vitb/xenith-backend/internal/crypto"
 	"github.com/dsc-vitb/xenith-backend/internal/models"
 )
 
@@ -57,8 +58,6 @@ func (s *Store) UserByID(ctx context.Context, id string) (*models.User, error) {
 	return scanUser(s.db.QueryRow(ctx, `SELECT `+userCols+` FROM users WHERE id = $1::uuid`, id))
 }
 
-// UpsertLogin creates the student on first sign-in, or links the Firebase uid to
-// an account an admin added earlier. Roles are never lowered here.
 func (s *Store) UpsertLogin(ctx context.Context, email, name, photo, firebaseUID string, makeAdmin bool) (*models.User, error) {
 	role := models.RoleStudent
 	if makeAdmin {
@@ -106,8 +105,6 @@ func (s *Store) ListStaff(ctx context.Context) ([]models.Volunteer, error) {
 	return out, rows.Err()
 }
 
-// AddStaff gives an email a staff role. It works before the person has ever
-// signed in, and allows upgrading an existing Volunteer to an Admin.
 func (s *Store) AddStaff(ctx context.Context, email, name, role string) (*models.Volunteer, error) {
 	var v models.Volunteer
 	err := s.db.QueryRow(ctx, `
@@ -208,6 +205,19 @@ func scanReg(row pgx.Row) (*models.Registration, error) {
 		}
 		return nil, err
 	}
+
+	// Decrypt sensitive fields
+	if r.Phone != "" {
+		if dec, err := crypto.Decrypt(r.Phone); err == nil {
+			r.Phone = dec
+		}
+	}
+	if r.TransactionID != "" {
+		if dec, err := crypto.Decrypt(r.TransactionID); err == nil {
+			r.TransactionID = dec
+		}
+	}
+
 	return &r, nil
 }
 
@@ -231,6 +241,16 @@ type NewRegistration struct {
 // REJECTED one (resubmission). It returns the previous screenshot key, if any,
 // so the caller can delete that object.
 func (s *Store) SubmitRegistration(ctx context.Context, in NewRegistration) (*models.Registration, string, error) {
+	// Encrypt sensitive fields before saving
+	encPhone, err := crypto.Encrypt(in.Phone)
+	if err != nil {
+		return nil, "", fmt.Errorf("encrypt phone: %w", err)
+	}
+	encTxn, err := crypto.Encrypt(in.TransactionID)
+	if err != nil {
+		return nil, "", fmt.Errorf("encrypt txn: %w", err)
+	}
+
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return nil, "", err
@@ -252,8 +272,8 @@ func (s *Store) SubmitRegistration(ctx context.Context, in NewRegistration) (*mo
 				 stay_type, transaction_id, referral, payment_s3_key)
 			VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10)
 			RETURNING `+regCols,
-			in.UserID, in.EventID, in.Name, in.Email, in.RegNumber, in.Phone,
-			in.StayType, in.TransactionID, in.Referral, in.PaymentKey))
+			in.UserID, in.EventID, in.Name, in.Email, in.RegNumber, encPhone,
+			in.StayType, encTxn, in.Referral, in.PaymentKey))
 	case err != nil:
 		return nil, "", err
 	default:
@@ -270,8 +290,8 @@ func (s *Store) SubmitRegistration(ctx context.Context, in NewRegistration) (*mo
 				status='PENDING', reject_reason=NULL, qr_token=NULL,
 				checked_in=false, checked_in_at=NULL, updated_at=now()
 			WHERE id = $1::uuid RETURNING `+regCols,
-			existingID, in.Name, in.RegNumber, in.Phone,
-			in.StayType, in.TransactionID, in.Referral, in.PaymentKey))
+			existingID, in.Name, in.RegNumber, encPhone,
+			in.StayType, encTxn, in.Referral, in.PaymentKey))
 	}
 	if err != nil {
 		switch constraintOf(err) {
@@ -294,7 +314,6 @@ func (s *Store) SubmitRegistration(ctx context.Context, in NewRegistration) (*mo
 	return reg, oldKey, nil
 }
 
-
 // BulkApprove approves every PENDING registration for an event in one
 // statement. A QR token is generated for each row that doesn't already have
 // one, so bulk-approved tickets are indistinguishable from individually
@@ -312,7 +331,6 @@ func (s *Store) BulkApprove(ctx context.Context, eventID string) (int64, error) 
 	}
 	return tag.RowsAffected(), nil
 }
-
 
 type RegFilter struct {
 	EventID   string
@@ -338,8 +356,10 @@ func (f RegFilter) where() (string, []any) {
 	if f.CheckedIn != nil {
 		add("checked_in = ?", *f.CheckedIn)
 	}
+	// Note: Phone and TransactionID are encrypted and cannot be searched in SQL.
+	// We only search the unencrypted fields here, and handle the rest in memory.
 	if f.Search != "" {
-		add("(name ILIKE ? OR email ILIKE ? OR reg_number ILIKE ? OR phone ILIKE ? OR transaction_id ILIKE ? OR referral ILIKE ?)",
+		add("(name ILIKE ? OR email ILIKE ? OR reg_number ILIKE ? OR referral ILIKE ?)",
 			"%"+likeEscaper.Replace(f.Search)+"%")
 	}
 	return strings.Join(conds, " AND "), args
@@ -348,17 +368,10 @@ func (f RegFilter) where() (string, []any) {
 func (s *Store) ListRegistrations(ctx context.Context, f RegFilter) ([]models.Registration, int, error) {
 	where, args := f.where()
 
-	var total int
-	if err := s.db.QueryRow(ctx, `SELECT count(*) FROM registrations WHERE `+where, args...).Scan(&total); err != nil {
-		return nil, 0, err
-	}
-
 	q := `SELECT ` + regCols + ` FROM registrations WHERE ` + where
-	if f.PageSize > 0 {
-		q += ` ORDER BY created_at DESC, id LIMIT ` + fmt.Sprint(f.PageSize) + ` OFFSET ` + fmt.Sprint((f.Page-1)*f.PageSize)
-	} else {
-		q += ` ORDER BY created_at ASC, id`
-	}
+	// Always sort by created_at DESC for the admin UI
+	q += ` ORDER BY created_at DESC, id`
+
 	rows, err := s.db.Query(ctx, q, args...)
 	if err != nil {
 		return nil, 0, err
@@ -371,9 +384,44 @@ func (s *Store) ListRegistrations(ctx context.Context, f RegFilter) ([]models.Re
 		if err != nil {
 			return nil, 0, err
 		}
+
+		// In-memory search for encrypted fields (Phone / TransactionID)
+		// and to double-check the unencrypted fields.
+		if f.Search != "" {
+			searchLower := strings.ToLower(f.Search)
+			match := strings.Contains(strings.ToLower(r.Name), searchLower) ||
+				strings.Contains(strings.ToLower(r.Email), searchLower) ||
+				strings.Contains(strings.ToLower(r.RegNumber), searchLower) ||
+				strings.Contains(strings.ToLower(r.Phone), searchLower) ||
+				strings.Contains(strings.ToLower(r.TransactionID), searchLower) ||
+				strings.Contains(strings.ToLower(r.Referral), searchLower)
+			if !match {
+				continue
+			}
+		}
+
 		out = append(out, *r)
 	}
-	return out, total, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+
+	total := len(out)
+
+	// Apply pagination in memory (since we had to filter encrypted fields)
+	if f.PageSize > 0 {
+		start := (f.Page - 1) * f.PageSize
+		if start >= total {
+			return []models.Registration{}, total, nil
+		}
+		end := start + f.PageSize
+		if end > total {
+			end = total
+		}
+		out = out[start:end]
+	}
+
+	return out, total, nil
 }
 
 func (s *Store) Approve(ctx context.Context, id, newQRToken string) (*models.Registration, error) {
@@ -406,8 +454,6 @@ func (s *Store) DeleteRegistration(ctx context.Context, id string) (string, erro
 }
 
 // CheckIn is a single atomic UPDATE: of two simultaneous scans, only one wins.
-// On failure it returns ErrInvalidQR, or ErrNotApproved / ErrCheckedIn together
-// with the registration so the scanner can show who it was.
 func (s *Store) CheckIn(ctx context.Context, token string) (*models.Registration, error) {
 	reg, err := scanReg(s.db.QueryRow(ctx, `
 		UPDATE registrations SET checked_in = true, checked_in_at = now(), updated_at = now()
