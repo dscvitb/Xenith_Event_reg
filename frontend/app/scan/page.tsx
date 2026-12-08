@@ -9,7 +9,6 @@ import { ApiError } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import type { Registration, ScanStats } from "@/types";
 import { Button } from "@/components/ui/ui";
-import { toast } from "@/components/ui/Toast";
 
 type ScanState =
   | { type: "idle" }
@@ -27,60 +26,38 @@ export default function ScanPage() {
 
 function Scanner() {
   const { user } = useAuth();
-  const scannerRef = useRef<Html5Qrcode | null>(null);
-  const isMounted = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  
+  const busyRef = useRef(false); // avoids stale-state problems inside the scanner callback
+  const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const [state, setState] = useState<ScanState>({ type: "idle" });
   const [stats, setStats] = useState<ScanStats | null>(null);
   const [cameraError, setCameraError] = useState<string | null>(null);
 
   async function refreshStats() {
     try {
-      const s = await api.scan.stats();
-      setStats(s);
+      setStats(await api.scan.stats());
     } catch {
       // ignore
     }
   }
 
-  useEffect(() => {
-    if (isMounted.current) return; // Prevent double-init in React Strict Mode
-    isMounted.current = true;
-
-    void refreshStats();
-    
-    const html5QrCode = new Html5Qrcode("qr-reader", { verbose: false });
-    scannerRef.current = html5QrCode;
-
-    html5QrCode
-      .start(
-        { facingMode: "environment" },
-        { 
-          fps: 10, 
-          qrbox: { width: 280, height: 280 },
-          aspectRatio: 1.0
-        },
-        handleScanSuccess,
-        () => {} // ignore scan errors (happens every frame when no QR is visible)
-      )
-      .catch((err) => {
-        console.error(err);
-        setCameraError("Could not access camera. You can still upload a photo of the QR below.");
-      });
-
-    return () => {
-      if (html5QrCode.isScanning) {
-        html5QrCode.stop().then(() => html5QrCode.clear()).catch(console.error);
-      }
-    };
-  }, []);
+  function scheduleReset(ms: number) {
+    if (resetTimer.current) clearTimeout(resetTimer.current);
+    resetTimer.current = setTimeout(() => {
+      busyRef.current = false;
+      setState({ type: "idle" });
+    }, ms);
+  }
 
   async function handleScanSuccess(decodedText: string) {
-    if (state.type === "processing" || state.type === "success") return;
+    if (busyRef.current) return;
+    busyRef.current = true;
     setState({ type: "processing" });
-    
-    if (navigator.vibrate) navigator.vibrate([50, 50, 50]);
+
+    if (typeof navigator !== "undefined" && navigator.vibrate) {
+      navigator.vibrate([50, 50, 50]);
+    }
 
     try {
       const result = await api.scan.checkIn(decodedText);
@@ -99,54 +76,139 @@ function Scanner() {
       setState({ type: "error", message, reg });
     }
 
-    // Auto-reset after 3.5 seconds
-    setTimeout(() => setState({ type: "idle" }), 3500);
+    scheduleReset(3500);
   }
+
+  // Keep a ref to the latest handler so the camera callback never goes stale
+  const handlerRef = useRef(handleScanSuccess);
+  handlerRef.current = handleScanSuccess;
+
+  useEffect(() => {
+    void refreshStats();
+
+    const html5QrCode = new Html5Qrcode("qr-reader", { verbose: false });
+
+    const startPromise = html5QrCode
+      .start(
+        { facingMode: "environment" },
+        { fps: 10, qrbox: { width: 250, height: 250 } },
+        (text) => void handlerRef.current(text),
+        () => {} // ignore per-frame "no QR found" errors
+      )
+      .then(() => true)
+      .catch((err) => {
+        console.error(err);
+        setCameraError("Could not access camera. You can still upload a photo of the QR below.");
+        return false;
+      });
+
+    return () => {
+      if (resetTimer.current) clearTimeout(resetTimer.current);
+      // Wait for start to finish before stopping (works with React Strict Mode)
+      void startPromise.then(async (started) => {
+        if (!started) return;
+        try {
+          await html5QrCode.stop();
+          html5QrCode.clear();
+        } catch (e) {
+          console.error(e);
+        }
+      });
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function onFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
-    if (!file || !scannerRef.current) return;
+    e.target.value = ""; // allow re-selecting the same file
+    if (!file || busyRef.current) return;
 
-    // Reset file input so the same file can be uploaded again if needed
-    e.target.value = ""; 
-    
+    busyRef.current = true;
     setState({ type: "processing" });
 
+    let decodedText: string;
     try {
-      // scanFile automatically calls handleScanSuccess on success
-      await scannerRef.current.scanFile(file, true);
+      // Separate scanner so the live camera isn't involved
+      const fileScanner = new Html5Qrcode("qr-file-reader", { verbose: false });
+      try {
+        decodedText = await fileScanner.scanFile(file, false);
+      } finally {
+        try {
+          fileScanner.clear();
+        } catch {
+          // ignore
+        }
+      }
     } catch (err) {
       console.error(err);
       setState({ type: "error", message: "Could not find a valid QR code in that image." });
-      setTimeout(() => setState({ type: "idle" }), 3000);
+      scheduleReset(3000);
+      return;
     }
+
+    busyRef.current = false; // let handleScanSuccess take over
+    await handleScanSuccess(decodedText);
   }
 
+  const showOverlay = state.type === "idle";
+
   return (
-    <div className="flex h-[calc(100dvh-4rem)] flex-col bg-night text-ink overflow-hidden">
-      
-      {/* Global styles to hide the library's default UI */}
+    <div className="flex h-[calc(100dvh-4rem)] flex-col overflow-hidden bg-night text-ink">
       <style jsx global>{`
         #qr-reader {
           border: none !important;
           width: 100% !important;
           height: 100% !important;
+          padding: 0 !important;
+        }
+        #qr-reader__scan_region {
+          width: 100% !important;
+          height: 100% !important;
+          min-height: 0 !important;
+          background: transparent !important;
         }
         #qr-reader video {
           object-fit: cover !important;
           width: 100% !important;
           height: 100% !important;
         }
-        #qr-reader__dashboard_section_csr,
-        #qr-reader__header_message,
-        #qr-reader__status_span,
-        #qr-reader__dashboard_section {
+        #qr-reader canvas {
           display: none !important;
+        }
+        /* hide the library's own shaded box + white corner brackets */
+        #qr-shaded-region {
+          display: none !important;
+        }
+        #qr-reader__dashboard,
+        #qr-reader__dashboard_section,
+        #qr-reader__dashboard_section_csr,
+        #qr-reader__dashboard_section_swaplink,
+        #qr-reader__header_message,
+        #qr-reader__status_span {
+          display: none !important;
+        }
+        @keyframes scanline {
+          0% {
+            top: 0%;
+          }
+          50% {
+            top: calc(100% - 4px);
+          }
+          100% {
+            top: 0%;
+          }
         }
       `}</style>
 
+      {/* Off-screen target used only for decoding uploaded images */}
+      <div
+        id="qr-file-reader"
+        aria-hidden="true"
+        className="pointer-events-none fixed left-[-9999px] top-0 h-[1000px] w-[1000px]"
+      />
+
       {/* Header */}
-      <div className="relative z-20 flex items-center justify-between border-b border-mist bg-paper/80 px-5 py-4 backdrop-blur-md">
+      <div className="relative z-40 flex items-center justify-between border-b border-mist bg-paper/80 px-5 py-4 backdrop-blur-md">
         <div>
           <h1 className="font-display text-2xl uppercase tracking-wider text-spot">Door Scanner</h1>
           <p className="text-xs text-muted">Signed in as {user?.name}</p>
@@ -165,30 +227,35 @@ function Scanner() {
         )}
       </div>
 
-      {/* Camera Viewport */}
+      {/* Camera viewport */}
       <div className="relative flex-1 overflow-hidden bg-black">
-        
+        {/* Live camera */}
         <div id="qr-reader" className="absolute inset-0 z-0" />
-        
-        {/* Scan overlay frame */}
-        {state.type === "idle" && (
-          <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center">
-            {!cameraError && (
-              <div className="relative size-72 overflow-hidden rounded-3xl border-2 border-neon/50 shadow-[0_0_0_9999px_rgba(15,10,18,0.85)]">
-                <div className="absolute inset-x-0 h-1 bg-neon shadow-[0_0_15px_3px_rgba(255,62,154,0.8)] animate-[scan_2s_ease-in-out_infinite]" />
-                <div className="absolute left-0 top-0 size-8 rounded-tl-3xl border-l-4 border-t-4 border-neon" />
-                <div className="absolute right-0 top-0 size-8 rounded-tr-3xl border-r-4 border-t-4 border-neon" />
-                <div className="absolute bottom-0 left-0 size-8 rounded-bl-3xl border-b-4 border-l-4 border-neon" />
-                <div className="absolute bottom-0 right-0 size-8 rounded-br-3xl border-b-4 border-r-4 border-neon" />
-              </div>
-            )}
-            
-            <p className="mt-8 text-center text-sm font-semibold text-neon tracking-widest uppercase">
+
+        {/* Scan frame + dim layer (no text here) */}
+        {showOverlay && !cameraError && (
+          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+            <div className="relative h-[250px] w-[250px] rounded-3xl border-2 border-neon/50 shadow-[0_0_0_9999px_rgba(15,10,18,0.75)]">
+              <div
+                className="absolute inset-x-3 h-1 rounded-full bg-neon shadow-[0_0_15px_3px_rgba(255,62,154,0.8)]"
+                style={{ animation: "scanline 2s ease-in-out infinite" }}
+              />
+              <div className="absolute left-0 top-0 size-8 rounded-tl-3xl border-l-4 border-t-4 border-neon" />
+              <div className="absolute right-0 top-0 size-8 rounded-tr-3xl border-r-4 border-t-4 border-neon" />
+              <div className="absolute bottom-0 left-0 size-8 rounded-bl-3xl border-b-4 border-l-4 border-neon" />
+              <div className="absolute bottom-0 right-0 size-8 rounded-br-3xl border-b-4 border-r-4 border-neon" />
+            </div>
+          </div>
+        )}
+
+        {/* Text + upload button: separate layer ABOVE the dim shadow */}
+        {showOverlay && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-center gap-5 px-4 pb-8 pt-6 text-center">
+            <p className="text-sm font-semibold uppercase tracking-widest text-neon">
               {cameraError ? "Camera unavailable" : "Point at the student's QR code"}
             </p>
 
-            {/* Custom Upload Button */}
-            <div className="mt-12 pointer-events-auto">
+            <div className="pointer-events-auto">
               <input
                 type="file"
                 accept="image/*"
@@ -198,7 +265,7 @@ function Scanner() {
               />
               <Button
                 variant="secondary"
-                className="rounded-full gap-2 border-mist/50 bg-night/50 text-ink hover:bg-fog backdrop-blur"
+                className="gap-2 rounded-full border-mist/50 bg-night/70 text-ink backdrop-blur hover:bg-fog"
                 onClick={() => fileInputRef.current?.click()}
               >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-4">
@@ -212,41 +279,46 @@ function Scanner() {
           </div>
         )}
 
-        {cameraError && state.type === "idle" && (
-          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-night/90 p-6 text-center">
-            <div className="size-16 rounded-full bg-signal/10 flex items-center justify-center mb-4">
+        {/* Camera error message (upload button above stays usable) */}
+        {showOverlay && cameraError && (
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex h-[calc(100%-9rem)] flex-col items-center justify-center bg-night/90 p-6 text-center">
+            <div className="mb-4 flex size-16 items-center justify-center rounded-full bg-signal/10">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-8 text-signal">
                 <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
                 <circle cx="12" cy="13" r="4" />
               </svg>
             </div>
-            <p className="text-signal text-lg font-semibold max-w-sm">{cameraError}</p>
-            <Button variant="secondary" className="mt-6" onClick={() => window.location.reload()}>
+            <p className="max-w-sm text-lg font-semibold text-signal">{cameraError}</p>
+            <Button
+              variant="secondary"
+              className="pointer-events-auto mt-6"
+              onClick={() => window.location.reload()}
+            >
               Try Again
             </Button>
           </div>
         )}
 
-        {/* Results Overlay */}
-        {state.type !== "idle" && state.type !== "processing" && (
+        {/* Result overlay */}
+        {(state.type === "success" || state.type === "error") && (
           <div
             className={cn(
               "absolute inset-0 z-30 flex flex-col items-center justify-center p-6 text-center transition-colors duration-300",
               state.type === "success" ? "bg-success text-paper" : "bg-signal text-paper"
             )}
           >
-            <h2 className="font-display text-[5rem] leading-none uppercase tracking-widest drop-shadow-md">
+            <h2 className="font-display text-[4.5rem] uppercase leading-none tracking-widest drop-shadow-md">
               {state.type === "success" ? "Valid" : "Denied"}
             </h2>
-            <p className="mt-4 text-xl font-bold max-w-md">
+            <p className="mt-4 max-w-md text-xl font-bold">
               {state.type === "success" ? "Checked in successfully" : state.message}
             </p>
-            
+
             {state.reg && (
               <div className="mt-8 w-full max-w-sm rounded-2xl bg-black/10 p-6 text-left shadow-inner">
                 <p className="text-xs uppercase tracking-wider opacity-70">Student</p>
                 <p className="text-2xl font-bold">{state.reg.name}</p>
-                
+
                 <div className="mt-4 grid grid-cols-2 gap-4">
                   <div>
                     <p className="text-xs uppercase tracking-wider opacity-70">Reg no</p>
@@ -264,6 +336,7 @@ function Scanner() {
           </div>
         )}
 
+        {/* Processing overlay */}
         {state.type === "processing" && (
           <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-night/80 backdrop-blur-sm">
             <span className="size-12 animate-spin rounded-full border-4 border-spot border-t-transparent" />

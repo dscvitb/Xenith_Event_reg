@@ -33,7 +33,7 @@ func (s *Server) uploadURL(w http.ResponseWriter, r *http.Request) error {
 	}
 	key := "payments/" + ev.ID + "/" + u.ID + "/" + randomHex(8) + "." + extFor(body.ContentType)
 
-	presignedURL, err := s.files.PresignPut(r.Context(), key, s.cfg.UploadURLTTL)
+	presignedURL, err := s.files.PresignPut(r.Context(), key, body.ContentType, body.Size, s.cfg.UploadURLTTL)
 	if err != nil {
 		return err
 	}

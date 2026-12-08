@@ -78,9 +78,9 @@ function seed(): MockDb {
           "A night of stand-up comedy presented by DSC, the Data Science Club of VIT Bhopal. Register, upload your payment screenshot and get your QR ticket.",
         date: "2027-01-23T10:00:00+05:30",
         venue: "Auditorium, AB-1",
-        price: 199,
+        price: 499,
         registration_open: true,
-        payment_info: "Pay ₹199 via UPI to dsc@upi and upload the screenshot.",
+        payment_info: "Pay ₹499 via UPI to dsc@upi and upload the screenshot.",
       },
     ],
     registrations: [],
@@ -235,6 +235,17 @@ function obj(body: unknown): Record<string, unknown> {
   return body && typeof body === "object" ? (body as Record<string, unknown>) : {};
 }
 
+const STAY_TYPES = ["HOSTELLER", "DAY_SCHOLAR"] as const;
+
+/** Matches validateTransactionId() on the register page. */
+function validateTransactionId(v: string): string | null {
+  const t = v.trim();
+  if (!t) return "Enter the UPI transaction ID.";
+  if (!/^[A-Za-z0-9]{6,40}$/.test(t))
+    return "Use the alphanumeric ID from your UPI app (6–40 characters).";
+  return null;
+}
+
 // ---------- Router ----------
 
 type Handler = (ctx: {
@@ -334,22 +345,31 @@ route("POST", "/registrations", ({ db, token, body }) => {
   const nameErr = validateName(String(input.name ?? ""));
   const regErr = validateRegNumber(String(input.reg_number ?? ""));
   const phoneErr = validatePhone(String(input.phone ?? ""));
+  const txnErr = validateTransactionId(String(input.transaction_id ?? ""));
   if (nameErr) errors.name = nameErr;
   if (regErr) errors.reg_number = regErr;
   if (phoneErr) errors.phone = phoneErr;
-  if (![1, 2, 3, 4].includes(Number(input.year))) errors.year = "Select your year.";
-  if (!String(input.branch ?? "").trim()) errors.branch = "Select your branch.";
+  if (!STAY_TYPES.includes(input.stay_type as (typeof STAY_TYPES)[number]))
+    errors.stay_type = "Select hosteller or day scholar.";
+  if (txnErr) errors.transaction_id = txnErr;
   if (!input.payment_s3_key || !db.uploads.includes(input.payment_s3_key))
     errors.payment_s3_key = "Upload your payment screenshot.";
   if (Object.keys(errors).length) fail(400, ErrorCode.VALIDATION, "Please fix the highlighted fields.", errors);
 
   const regNumber = normalizeRegNumber(input.reg_number);
+  const transactionId = String(input.transaction_id).trim().toUpperCase();
   const existing = db.registrations.find((r) => r.user_id === user.id && r.event_id === ev.id);
   if (existing && existing.status !== "REJECTED") fail(409, ErrorCode.ALREADY_REGISTERED);
-  const dupe = db.registrations.find(
+
+  const dupeReg = db.registrations.find(
     (r) => r.event_id === ev.id && r.reg_number === regNumber && r.user_id !== user.id && r.status !== "REJECTED",
   );
-  if (dupe) fail(409, ErrorCode.ALREADY_REGISTERED, "This registration number is already registered.");
+  if (dupeReg) fail(409, ErrorCode.ALREADY_REGISTERED, "This registration number is already registered.");
+
+  const dupeTxn = db.registrations.find(
+    (r) => r.event_id === ev.id && r.transaction_id === transactionId && r.user_id !== user.id && r.status !== "REJECTED",
+  );
+  if (dupeTxn) fail(409, ErrorCode.ALREADY_REGISTERED, "This UPI transaction ID is already used.");
 
   const t = now();
   const reg: MockRegistration = {
@@ -359,8 +379,9 @@ route("POST", "/registrations", ({ db, token, body }) => {
     name: input.name.trim(),
     email: user.email,
     reg_number: regNumber,
-    year: Number(input.year),
-    branch: input.branch.trim(),
+    stay_type: input.stay_type,
+    transaction_id: transactionId,
+    referral: input.referral?.trim() || "",
     phone: normalizePhone(input.phone),
     payment_s3_key: input.payment_s3_key,
     status: "PENDING",
@@ -399,7 +420,7 @@ route("GET", "/registrations", ({ db, token, query }): Paginated<Registration> =
   if (checkedIn === "true" || checkedIn === "false") items = items.filter((r) => String(r.checked_in) === checkedIn);
   if (search) {
     items = items.filter((r) =>
-      [r.name, r.email, r.reg_number, r.phone].some((f) => f.toLowerCase().includes(search)),
+      [r.name, r.email, r.reg_number, r.phone, r.transaction_id].some((f) => f.toLowerCase().includes(search)),
     );
   }
   items.sort((a, b) => b.created_at.localeCompare(a.created_at));
@@ -512,7 +533,7 @@ route("GET", "/admin/export", ({ db, token, query }) => {
     .filter((r) => r.event_id === activeEvent(db).id && (!status || r.status === status))
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
   const cols = [
-    "id", "name", "email", "reg_number", "year", "branch", "phone",
+    "id", "name", "email", "reg_number", "stay_type", "transaction_id", "referral", "phone",
     "status", "checked_in", "checked_in_at", "created_at",
   ] as const;
   const lines = [cols.join(","), ...regs.map((r) => cols.map((c) => csvCell(r[c])).join(","))];
@@ -560,7 +581,6 @@ const SAMPLE_PEOPLE = [
   "Rohan Pillai", "Nisha Reddy", "Dev Malhotra", "Kavya Shah", "Yash Chauhan", "Riya Banerjee",
   "Krish Agarwal", "Pooja Sinha", "Neel Kapoor", "Zara Qureshi", "Om Tiwari", "Myra Fernandes",
 ];
-const SAMPLE_BRANCHES = ["CSE", "CSE (AI & ML)", "CSE (Data Science)", "ECE", "CSE (Cyber Security)", "Mechanical"];
 const SAMPLE_REJECT_REASONS = [
   "Screenshot doesn't show the transaction ID.",
   "Amount paid is less than the entry fee.",
@@ -630,8 +650,9 @@ route("POST", "/mock/sample-registrations", async ({ db, token, body }) => {
       name,
       email,
       reg_number: `2${2 + (i % 4)}B${["CE", "AI", "DS", "EC"][i % 4]}1${String(1000 + i * 37).slice(-4)}`,
-      year: 4 - (i % 4),
-      branch: SAMPLE_BRANCHES[i % SAMPLE_BRANCHES.length],
+      stay_type: i % 2 === 0 ? "HOSTELLER" : "DAY_SCHOLAR",
+      transaction_id: `TXN${String(400000000000 + i * 7919387).slice(0, 12)}`,
+      referral: i % 7 === 0 ? `ref.${name.split(" ")[0].toLowerCase()}` : "",
       phone: `9${String(812345670 + i * 104729).slice(0, 9)}`,
       payment_s3_key: key,
       status,
