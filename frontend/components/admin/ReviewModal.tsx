@@ -22,7 +22,7 @@ import {
 import { useApi } from "@/hooks/useApi";
 import { api } from "@/lib/api";
 import { getErrorMessage } from "@/lib/errors";
-import { cn, formatDateTime, stayLabel } from "@/lib/utils";
+import { formatDateTime } from "@/lib/utils";
 import type { Registration } from "@/types";
 
 const QUICK_REASONS = [
@@ -119,8 +119,9 @@ function ReviewBody({
     try {
       const updated = await api.registrations.reject(reg.id, r);
       onUpdated(updated);
-      toast.info(`Rejected ${updated.name}`, "They'll see your reason and can submit again.");
+      toast.success(`Rejected ${updated.name}`);
       setMode("view");
+      if (onNext) onNext();
     } catch (err) {
       toast.error("Couldn't reject", getErrorMessage(err));
     } finally {
@@ -132,231 +133,246 @@ function ReviewBody({
     setBusy("delete");
     try {
       await api.registrations.remove(reg.id);
-      toast.success(`Deleted ${reg.name}'s registration`);
+      toast.success(`Deleted ${reg.name}`);
       onDeleted(reg.id);
+      onClose();
     } catch (err) {
       toast.error("Couldn't delete", getErrorMessage(err));
+    } finally {
       setBusy(null);
     }
   }
 
-  const canReject = !reg.checked_in && reg.status !== "REJECTED";
-  const canApprove = reg.status !== "APPROVED";
-
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-8 md:grid-cols-[minmax(0,1fr)_minmax(0,20rem)]">
-      {/* Left: details and decision */}
-      <div className="flex min-w-0 flex-col">
-        <div className="flex flex-wrap items-center gap-2">
-          <StatusBadge status={reg.status} />
-          {reg.status === "APPROVED" && <CheckedInBadge checkedIn={reg.checked_in} />}
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-mist pb-5">
+        <div>
+          <div className="flex flex-wrap items-center gap-3">
+            <StatusBadge status={reg.status} className="h-7 px-3 text-[0.6875rem]" />
+            {reg.status === "APPROVED" && <CheckedInBadge checkedIn={reg.checked_in} />}
+          </div>
         </div>
-
-        <dl className="mt-5">
-          <DetailRow label="Reg no">
-            <span className="font-mono">{reg.reg_number}</span>
-          </DetailRow>
-          <DetailRow label="Stay">{stayLabel(reg.stay_type) || "-"}</DetailRow>
-          <DetailRow label="UPI txn">
-            <span className="font-mono">{reg.transaction_id || "-"}</span>
-          </DetailRow>
-          <DetailRow label="Phone">
-            <a href={`tel:+91${reg.phone}`} className="hover:text-neon-hot">
-              {reg.phone}
-            </a>
-          </DetailRow>
-          <DetailRow label="Submitted">{formatDateTime(reg.created_at)}</DetailRow>
-          {reg.checked_in && <DetailRow label="Checked in">{formatDateTime(reg.checked_in_at)}</DetailRow>}
-        </dl>
-
-        {reg.status === "REJECTED" && reg.reject_reason && (
-          <Alert tone="danger" title="Rejected because" className="mt-5">
-            {reg.reject_reason}
-          </Alert>
-        )}
-        {reg.checked_in && (
-          <Alert tone="info" title="Already inside" className="mt-5">
-            This ticket has been scanned, so it can no longer be rejected.
-          </Alert>
-        )}
-
-        <AnimatePresence mode="wait" initial={false}>
-          {mode === "reject" ? (
-            <motion.div
-              key="reject"
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.25 }}
-              className="mt-6 space-y-4"
-            >
-              <Field label="Reason for rejecting" error={reasonError} hint="The student sees this on their dashboard.">
-                {(props) => (
-                  <Textarea
-                    {...props}
-                    value={reason}
-                    autoFocus
-                    maxLength={300}
-                    onChange={(e) => {
-                      setReason(e.target.value);
-                      if (reasonError) setReasonError(null);
-                    }}
-                  />
-                )}
-              </Field>
-              <div className="flex flex-wrap gap-2">
-                {QUICK_REASONS.map((q) => (
-                  <button
-                    key={q}
-                    type="button"
-                    onClick={() => {
-                      setReason(q);
-                      setReasonError(null);
-                    }}
-                    className={cn(
-                      "rounded-full border px-3 py-1.5 text-left text-xs transition-colors",
-                      reason === q ? "border-signal text-ink" : "border-mist text-muted hover:border-rain hover:text-ink",
-                    )}
-                  >
-                    {q}
-                  </button>
-                ))}
-              </div>
-              <div className="flex flex-wrap gap-3 pt-2">
-                <Button variant="danger" loading={busy === "reject"} disabled={!!busy} onClick={reject}>
-                  Reject registration
-                </Button>
-                <Button variant="ghost" disabled={!!busy} onClick={() => setMode("view")}>
-                  Cancel
-                </Button>
-              </div>
-            </motion.div>
-          ) : mode === "delete" ? (
-            <motion.div
-              key="delete"
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.25 }}
-              className="mt-6"
-            >
-              <Alert tone="danger" title="Delete for good?">
-                This removes the registration and its payment screenshot. It can&apos;t be undone. The student would have
-                to register again.
-              </Alert>
-              <div className="mt-4 flex flex-wrap gap-3">
-                <Button variant="danger" loading={busy === "delete"} disabled={!!busy} onClick={remove}>
-                  Delete registration
-                </Button>
-                <Button variant="ghost" disabled={!!busy} onClick={() => setMode("view")}>
-                  Keep it
-                </Button>
-              </div>
-            </motion.div>
-          ) : (
-            <motion.div
-              key="view"
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.25 }}
-              className="mt-6 flex flex-wrap gap-3"
-            >
-              {canApprove && (
-                <Button variant="success" loading={busy === "approve"} disabled={!!busy} onClick={() => approve(false)}>
-                  Approve
-                </Button>
-              )}
-              {canApprove && onNext && (
-                <Button
-                  variant="secondary"
-                  loading={busy === "approve-next"}
-                  disabled={!!busy}
-                  onClick={() => approve(true)}
-                >
-                  Approve &amp; next
-                  <Arrow />
-                </Button>
-              )}
-              {canReject && (
-                <Button variant="secondary" disabled={!!busy} onClick={() => setMode("reject")}>
-                  Reject…
-                </Button>
-              )}
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-mist pt-4 max-md:mt-8 md:mt-10">
-          <div className="flex items-center gap-1">
-            <Button size="sm" variant="ghost" disabled={!onPrev || !!busy} onClick={onPrev}>
+        {position && (
+          <div className="flex items-center gap-3">
+            <Button size="sm" variant="ghost" onClick={onPrev} disabled={!onPrev || !!busy}>
               Previous
             </Button>
-            {position && (
-              <span className="tabular px-1 text-xs text-muted">
-                {position.index + 1} / {position.count}
-              </span>
-            )}
-            <Button size="sm" variant="ghost" disabled={!onNext || !!busy} onClick={onNext}>
+            <span className="tabular text-xs text-muted">
+              {position.index + 1} / {position.count}
+            </span>
+            <Button size="sm" variant="ghost" onClick={onNext} disabled={!onNext || !!busy}>
               Next
             </Button>
           </div>
-          <div className="flex items-center gap-1">
-            {mode === "view" && (
-              <Button size="sm" variant="ghost" className="hover:text-signal" disabled={!!busy} onClick={() => setMode("delete")}>
-                Delete
-              </Button>
-            )}
-            <Button size="sm" variant="ghost" onClick={onClose}>
-              Close
-            </Button>
-          </div>
-        </div>
+        )}
       </div>
 
-      {/* Right: the payment screenshot */}
-      <div className="min-w-0">
-        <p className="caps mb-2 text-[0.6875rem] text-ink-soft">Payment screenshot</p>
-        {shot.error ? (
-          <Alert
-            tone="danger"
-            title="Couldn't load the screenshot"
-            action={
-              <Button size="sm" variant="secondary" onClick={() => void shot.refresh()}>
-                Retry
-              </Button>
-            }
-          >
-            {getErrorMessage(shot.error)}
-          </Alert>
-        ) : !shot.data ? (
-          <Skeleton className="aspect-[9/16] w-full rounded-xl" />
-        ) : (
-          <>
+      <div className="grid gap-8 md:grid-cols-[1fr_1.1fr]">
+        {/* Left Side: Details */}
+        <div className="space-y-6">
+          <dl>
+            <DetailRow label="Name">{reg.name}</DetailRow>
+            <DetailRow label="Email">
+              <span className="break-all text-right">{reg.email}</span>
+            </DetailRow>
+            <DetailRow label="Reg no">
+              <span className="font-mono text-[0.8125rem]">{reg.reg_number}</span>
+            </DetailRow>
+            <DetailRow label="Phone">{reg.phone}</DetailRow>
+            <DetailRow label="Stay">
+              <span className="caps text-[0.6875rem]">
+                {reg.stay_type === "HOSTELLER"
+                  ? "Hosteller"
+                  : reg.stay_type === "DAY_SCHOLAR"
+                    ? "Day scholar"
+                    : "—"}
+              </span>
+            </DetailRow>
+            <DetailRow label="UPI txn">
+              <span className="font-mono tabular">{reg.transaction_id || "—"}</span>
+            </DetailRow>
+            {reg.referral && (
+              <DetailRow label="Referral">
+                <span className="uppercase">{reg.referral}</span>
+              </DetailRow>
+            )}
+            <DetailRow label="Submitted">{formatDateTime(reg.created_at)}</DetailRow>
+          </dl>
+
+          {mode === "view" && (
+            <div className="space-y-3">
+              {reg.status === "PENDING" ? (
+                <div className="flex gap-3">
+                  <Button
+                    fullWidth
+                    onClick={() => approve(false)}
+                    loading={busy === "approve"}
+                    className="bg-success text-ink hover:bg-success/90"
+                  >
+                    Approve
+                  </Button>
+                  <Button
+                    fullWidth
+                    variant="secondary"
+                    onClick={() => setMode("reject")}
+                    className="border-signal/30 text-signal hover:bg-signal/10 hover:border-signal"
+                  >
+                    Reject
+                  </Button>
+                </div>
+              ) : (
+                <div className="flex gap-3">
+                  <Button fullWidth variant="secondary" onClick={() => setMode("delete")} className="text-signal hover:bg-signal/10 hover:text-signal border-mist">
+                    Delete
+                  </Button>
+                  <Button fullWidth variant="ghost" onClick={onClose}>
+                    Close
+                  </Button>
+                </div>
+              )}
+
+              {reg.status === "PENDING" && (
+                <div className="flex flex-wrap gap-2 pt-2">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => approve(true)}
+                    loading={busy === "approve-next"}
+                    disabled={!onNext}
+                  >
+                    Approve & next
+                    <Arrow />
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setMode("delete")} className="ml-auto text-muted hover:text-signal">
+                    Delete
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Reject Form */}
+          <AnimatePresence>
+            {mode === "reject" && (
+              <motion.div
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: "auto" }}
+                exit={{ opacity: 0, height: 0 }}
+                className="overflow-hidden"
+              >
+                <div className="space-y-4 rounded-xl border border-signal/30 bg-signal/5 p-4">
+                  <Field label="Reason for rejection" required error={reasonError || undefined}>
+                    {(p) => (
+                      <Textarea
+                        {...p}
+                        value={reason}
+                        onChange={(e) => {
+                          setReason(e.target.value);
+                          if (reasonError) setReasonError(null);
+                        }}
+                        placeholder="Explain to the student what went wrong with their payment."
+                        rows={3}
+                        className="bg-surface"
+                      />
+                    )}
+                  </Field>
+                  <div className="flex flex-wrap gap-2">
+                    {QUICK_REASONS.map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        onClick={() => setReason(r)}
+                        className="rounded-full border border-mist bg-surface px-3 py-1 text-[0.6875rem] text-ink-soft transition-colors hover:border-signal hover:text-signal"
+                      >
+                        {r}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex gap-3 pt-2">
+                    <Button
+                      fullWidth
+                      onClick={reject}
+                      loading={busy === "reject"}
+                      disabled={!reason.trim()}
+                      className="bg-signal text-ink hover:bg-signal/90"
+                    >
+                      Confirm rejection
+                    </Button>
+                    <Button fullWidth variant="ghost" onClick={() => setMode("view")} disabled={busy === "reject"}>
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* Delete Confirm */}
+          <AnimatePresence>
+            {mode === "delete" && (
+              <motion.div
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: "auto" }}
+                exit={{ opacity: 0, height: 0 }}
+                className="overflow-hidden"
+              >
+                <Alert
+                  tone="danger"
+                  title="Delete this registration?"
+                  action={
+                    <div className="flex flex-wrap gap-2">
+                      <Button size="sm" variant="ghost" onClick={() => setMode("view")} disabled={busy === "delete"}>
+                        Cancel
+                      </Button>
+                      <Button size="sm" variant="danger" loading={busy === "delete"} onClick={remove}>
+                        Yes, delete
+                      </Button>
+                    </div>
+                  }
+                >
+                  This removes their registration and screenshot. If they paid, you&apos;ll lose the record.
+                </Alert>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+
+        {/* Right Side: Screenshot */}
+        <div>
+          <p className="caps mb-3 text-[0.6875rem] text-muted">Payment screenshot</p>
+          {shot.error ? (
+            <Alert tone="danger" title="Couldn't load screenshot">
+              {getErrorMessage(shot.error)}
+            </Alert>
+          ) : shot.loading ? (
+            <Skeleton className="aspect-[3/4] w-full rounded-xl" />
+          ) : shot.data?.url ? (
             <a
               href={shot.data.url}
               target="_blank"
               rel="noreferrer"
-              className="block overflow-hidden rounded-xl border border-mist bg-white"
+              className="group relative block overflow-hidden rounded-xl border border-mist bg-white transition-shadow hover:shadow-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-spot"
               title="Open full size"
             >
-              {/* eslint-disable-next-line @next/next/no-img-element -- short-lived presigned URL, not optimisable */}
+              {/* eslint-disable-next-line @next/next/no-img-element -- presigned URL */}
               <img
                 src={shot.data.url}
-                alt={`Payment screenshot uploaded by ${reg.name}`}
-                className="max-h-[60vh] w-full object-contain"
+                alt={`Payment screenshot from ${reg.name}`}
+                className="w-full object-contain"
               />
+              <div className="absolute inset-0 flex items-center justify-center bg-black/0 opacity-0 transition-colors group-hover:bg-black/10 group-hover:opacity-100">
+                <span className="caps rounded-full bg-black/60 px-4 py-2 text-[0.625rem] text-white backdrop-blur">
+                  Open full size
+                </span>
+              </div>
             </a>
-            <a
-              href={shot.data.url}
-              target="_blank"
-              rel="noreferrer"
-              className="mt-2 inline-block text-xs text-muted underline hover:text-ink"
-            >
-              Open full size
-            </a>
-          </>
-        )}
+          ) : (
+            <div className="grid aspect-[3/4] place-items-center rounded-xl border border-mist bg-surface text-muted">
+              No screenshot
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

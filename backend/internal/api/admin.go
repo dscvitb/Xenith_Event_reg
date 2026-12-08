@@ -64,12 +64,12 @@ func (s *Server) exportCSV(w http.ResponseWriter, r *http.Request) error {
 	cw := csv.NewWriter(w)
 	cw.UseCRLF = true
 	_ = cw.Write([]string{"id", "name", "email", "reg_number", "phone",
-		"stay_type", "transaction_id",
+		"stay_type", "transaction_id", "referral",
 		"status", "checked_in", "checked_in_at", "created_at"})
 	for _, g := range regs {
 		_ = cw.Write([]string{
 			g.ID, csvSafe(g.Name), g.Email, g.RegNumber, g.Phone,
-			g.StayType, csvSafe(g.TransactionID),
+			g.StayType, csvSafe(g.TransactionID), csvSafe(g.Referral),
 			g.Status, strconv.FormatBool(g.CheckedIn), fmtTime(g.CheckedInAt), g.CreatedAt.UTC().Format(time.RFC3339),
 		})
 	}
@@ -127,7 +127,6 @@ func (s *Server) removeStaff(w http.ResponseWriter, r *http.Request) error {
 	httpx.NoContent(w)
 	return nil
 }
-
 
 func (s *Server) bulkApprove(w http.ResponseWriter, r *http.Request) error {
 	ev, err := s.store.CurrentEvent(r.Context())

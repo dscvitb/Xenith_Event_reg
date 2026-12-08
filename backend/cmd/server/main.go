@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"github.com/dsc-vitb/xenith-backend/internal/api"
 	"github.com/dsc-vitb/xenith-backend/internal/auth"
 	"github.com/dsc-vitb/xenith-backend/internal/config"
+	"github.com/dsc-vitb/xenith-backend/internal/crypto"
 	"github.com/dsc-vitb/xenith-backend/internal/db"
 	"github.com/dsc-vitb/xenith-backend/internal/storage"
 	"github.com/dsc-vitb/xenith-backend/internal/store"
@@ -36,6 +38,11 @@ func run(log *slog.Logger) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return err
+	}
+
+	// Initialize AES encryption for sensitive DB fields
+	if err := crypto.Init(cfg.EncryptionKey); err != nil {
+		return fmt.Errorf("invalid ENCRYPTION_KEY: %w", err)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
