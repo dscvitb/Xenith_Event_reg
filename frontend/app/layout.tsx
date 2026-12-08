@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Big_Shoulders, Bricolage_Grotesque, Geist_Mono } from "next/font/google";
+import Footer from "@/components/Footer";
 import MotionProvider from "@/components/MotionProvider";
 import Navbar from "@/components/Navbar";
 import { Toaster } from "@/components/ui/Toast";
@@ -51,6 +52,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <MotionProvider>
           <Navbar />
           <main className="flex min-w-0 flex-1 flex-col">{children}</main>
+          <Footer />
           <Toaster />
         </MotionProvider>
       </body>

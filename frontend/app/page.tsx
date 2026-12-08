@@ -34,7 +34,6 @@ export default function HomePage() {
       <Hero event={event} loading={loading && !event} error={error && !event ? error : null} onRetry={refresh} />
       <RunningOrder event={event} />
       <Closing event={event} />
-      <Footer />
     </>
   );
 }
@@ -537,27 +536,5 @@ function TicketStub({ event }: { event: Event | undefined }) {
         </div>
       </motion.div>
     </motion.div>
-  );
-}
-
-// ---------- Footer ----------
-
-function Footer() {
-  return (
-    <footer className="mx-auto flex w-full max-w-7xl flex-col gap-6 px-5 py-10 sm:flex-row sm:items-center sm:justify-between sm:px-8">
-      <Presenters size="sm" />
-      <p className="text-sm text-muted">
-        Xenith 2.0 is organised by{" "}
-        <a
-          href="https://dsc-vitb.vercel.app/"
-          target="_blank"
-          rel="noreferrer"
-          className="text-ink-soft underline hover:text-neon-hot"
-        >
-          DSC, the Data Science Club
-        </a>{" "}
-        of VIT Bhopal.
-      </p>
-    </footer>
   );
 }
