@@ -1,0 +1,12 @@
+# Local Postgres only. Run the API with `make run` (it reads .env).
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: xenith
+      POSTGRES_PASSWORD: xenith
+      POSTGRES_DB: xenith
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+volumes:
+  pgdata:
