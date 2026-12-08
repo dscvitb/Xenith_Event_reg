@@ -15,11 +15,14 @@ import type { QrTicket, Registration } from "@/types";
 
 export function useRegistration() {
   const { status, user } = useAuth();
-  // Only students register; skip the call for volunteers/admins.
-  const enabled = status === "authenticated" && user?.role === "student";
+  
+  // Allow both students and admins to fetch a registration. 
+  // Skip the call entirely for volunteers, since they don't register.
+  const enabled = status === "authenticated" && (user?.role === "student" || user?.role === "admin");
+  
   const { data, error, loading, refresh, setData } = useApi<Registration | null>(
     () => api.registrations.me(),
-    [user?.id],
+    [user?.id, user?.role], // Added role to dependencies in case the user switches roles
     { enabled },
   );
 

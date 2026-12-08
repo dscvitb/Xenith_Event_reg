@@ -12,6 +12,7 @@ import {
   useTransform,
 } from "motion/react";
 import type { MotionValue } from "motion/react";
+
 import Presenters from "@/components/Presenters";
 import { MicStand, NeonSign, Reveal, Spotlight } from "@/components/Stage";
 import { Alert, Arrow, Button, ButtonLink, Skeleton } from "@/components/ui/ui";
@@ -56,7 +57,7 @@ function Hero({
       <Spotlight restX={0.74} restY={0.7} />
 
       <div className="relative mx-auto grid min-h-[calc(100dvh-4rem)] max-w-7xl grid-rows-[1fr_auto] px-5 sm:px-8">
-        <div className="grid items-end gap-10 pb-10 pt-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] lg:pb-14 lg:pt-16">
+        <div className="grid items-end gap-10 pb-10 pt-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] lg:pb-14 lg:pt-16">
           <div className="min-w-0">
             <motion.div
               initial={{ opacity: 0.4, y: -6 }}
@@ -123,12 +124,14 @@ function Hero({
             </motion.div>
           </div>
 
+          {/* Stage right: the mystery headliner next to the mic */}
           <motion.div
-            className="pointer-events-none hidden justify-center self-end lg:flex"
+            className="pointer-events-none hidden items-end justify-center gap-2 self-end lg:flex"
             initial={{ opacity: 0.3, y: 40 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.2, duration: 1.2, ease: EASE }}
           >
+            
             <MicStand className="h-[min(56vh,30rem)] w-auto drop-shadow-[0_30px_40px_rgb(0_0_0/0.6)]" />
           </motion.div>
         </div>

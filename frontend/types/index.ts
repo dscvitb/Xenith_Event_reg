@@ -38,8 +38,6 @@ export interface Registration {
   name: string;
   email: string;
   reg_number: string;
-  year: number;
-  branch: string;
   phone: string;
   payment_s3_key: string;
   status: RegistrationStatus;
@@ -55,8 +53,6 @@ export interface Registration {
 export interface CreateRegistrationInput {
   name: string;
   reg_number: string;
-  year: number;
-  branch: string;
   phone: string;
   payment_s3_key: string;
 }
