@@ -80,7 +80,7 @@ function seed(): MockDb {
         venue: "Auditorium, AB-1",
         price: 499,
         registration_open: true,
-        payment_info: "Pay ₹499 via UPI to dsc@upi and upload the screenshot.",
+        payment_info: "Scan the QR with any UPI app, then enter the transaction ID and upload the screenshot.",
       },
     ],
     registrations: [],
@@ -446,6 +446,22 @@ route("PATCH", "/registrations/:id/approve", ({ db, token, params }) => {
   return publicReg(reg);
 });
 
+route("POST", "/registrations/bulk-approve", ({ db, token }) => {
+  requireRole(currentUser(db, token), "admin");
+  const ev = activeEvent(db);
+  let approved = 0;
+  for (const reg of db.registrations) {
+    if (reg.event_id !== ev.id || reg.status !== "PENDING") continue;
+    reg.status = "APPROVED";
+    reg.reject_reason = null;
+    reg.qr_token = reg.qr_token ?? randomId(24);
+    reg.updated_at = now();
+    approved++;
+  }
+  saveDb(db);
+  return { approved };
+});
+
 route("PATCH", "/registrations/:id/reject", ({ db, token, body, params }) => {
   requireRole(currentUser(db, token), "admin");
   const reg = findReg(db, params[0]);
@@ -615,7 +631,7 @@ async function sampleScreenshot(name: string, amount: number, ref: string): Prom
   g.font = "24px system-ui, sans-serif";
   g.fillStyle = "#555";
   g.fillText(`From ${name}`, 270, 510);
-  g.fillText("To dsc@upi", 270, 548);
+  g.fillText("To DSC, VIT Bhopal", 270, 548);
   g.fillText(`UPI ref ${ref}`, 270, 620);
   g.fillStyle = "#c8321f";
   g.font = "700 26px system-ui, sans-serif";

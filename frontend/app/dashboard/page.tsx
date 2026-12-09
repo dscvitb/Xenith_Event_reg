@@ -27,7 +27,7 @@ import {
 import { useEvent } from "@/hooks/useEvent";
 import { useQrTicket, useRegistration } from "@/hooks/useRegistration";
 import { getErrorMessage } from "@/lib/errors";
-import { downloadDataUrl, formatDateTime, formatPrice } from "@/lib/utils";
+import { downloadDataUrl, formatDateTime, formatPrice, stayLabel } from "@/lib/utils";
 import type { Registration } from "@/types";
 
 export default function DashboardPage() {
@@ -39,7 +39,7 @@ export default function DashboardPage() {
 }
 
 function Dashboard() {
-  const { registration, loading, error, refresh } = useRegistration();
+  const { registration, error, refresh } = useRegistration();
   const { event } = useEvent();
 
   // Keep an eye on things while we're waiting for an organiser or the door.
@@ -162,16 +162,10 @@ function Dashboard() {
               </DetailRow>
               <DetailRow label="Phone">{reg.phone}</DetailRow>
               <DetailRow label="Stay">
-                <span className="caps text-[0.6875rem]">
-                  {reg.stay_type === "HOSTELLER"
-                    ? "Hosteller"
-                    : reg.stay_type === "DAY_SCHOLAR"
-                      ? "Day scholar"
-                      : "—"}
-                </span>
+                <span className="caps text-[0.6875rem]">{stayLabel(reg.stay_type) || "-"}</span>
               </DetailRow>
               <DetailRow label="UPI txn">
-                <span className="font-mono tabular">{reg.transaction_id || "—"}</span>
+                <span className="font-mono tabular">{reg.transaction_id || "-"}</span>
               </DetailRow>
               {event && <DetailRow label="Entry">{formatPrice(event.price)}</DetailRow>}
             </dl>

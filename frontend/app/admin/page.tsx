@@ -47,7 +47,6 @@
     const [version, setVersion] = useState(0);
     const [bulkOpen, setBulkOpen] = useState(false);
     const [bulkBusy, setBulkBusy] = useState(false);
-    const [exporting, setExporting] = useState<"APPROVED" | "ALL" | null>(null);
 
     /** Something changed registrations: re-fetch the list and the counts. */
     function changed() {
@@ -62,7 +61,6 @@
     }
 
     const pendingCount = stats.data?.pending ?? 0;
-    const hasApproved = (stats.data?.approved ?? 0) > 0;
     const hasAny = (stats.data?.total ?? 0) > 0;
 
     async function approveAllPending() {
@@ -86,27 +84,6 @@
       }
     }
 
-    async function downloadCsv(scope: "APPROVED" | "ALL") {
-      setExporting(scope);
-      try {
-        const csv = await api.admin.exportCsv(scope);
-        const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `xenith-${scope.toLowerCase()}-${new Date().toISOString().slice(0, 10)}.csv`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(url);
-        toast.success("Export ready");
-      } catch (err) {
-        toast.error("Couldn't export", getErrorMessage(err));
-      } finally {
-        setExporting(null);
-      }
-    }
-
     return (
       <Container className="max-w-7xl py-10 sm:py-14">
         <PageHeader
@@ -122,28 +99,6 @@
             ) : (
               "Loading the event"
             )
-          }
-          action={
-            <div className="flex flex-wrap gap-2">
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={!hasApproved || exporting !== null}
-                loading={exporting === "APPROVED"}
-                onClick={() => void downloadCsv("APPROVED")}
-              >
-                Export approved
-              </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={!hasAny || exporting !== null}
-                loading={exporting === "ALL"}
-                onClick={() => void downloadCsv("ALL")}
-              >
-                Export all
-              </Button>
-            </div>
           }
         />
 

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Html5Qrcode } from "html5-qrcode";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import { useAuth } from "@/hooks/useAuth";
+import { useApi } from "@/hooks/useApi";
 import { api } from "@/lib/api";
 import { ApiError } from "@/lib/errors";
 import { cn } from "@/lib/utils";
@@ -31,16 +32,12 @@ function Scanner() {
   const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [state, setState] = useState<ScanState>({ type: "idle" });
-  const [stats, setStats] = useState<ScanStats | null>(null);
   const [cameraError, setCameraError] = useState<string | null>(null);
 
-  async function refreshStats() {
-    try {
-      setStats(await api.scan.stats());
-    } catch {
-      // ignore
-    }
-  }
+  // Counts for the header. A failed refresh just keeps the last numbers.
+  const statsQuery = useApi<ScanStats>(() => api.scan.stats(), []);
+  const stats = statsQuery.data ?? null;
+  const refreshStats = () => statsQuery.refresh();
 
   function scheduleReset(ms: number) {
     if (resetTimer.current) clearTimeout(resetTimer.current);
@@ -81,11 +78,11 @@ function Scanner() {
 
   // Keep a ref to the latest handler so the camera callback never goes stale
   const handlerRef = useRef(handleScanSuccess);
-  handlerRef.current = handleScanSuccess;
+  useEffect(() => {
+    handlerRef.current = handleScanSuccess;
+  });
 
   useEffect(() => {
-    void refreshStats();
-
     const html5QrCode = new Html5Qrcode("qr-reader", { verbose: false });
 
     const startPromise = html5QrCode
@@ -115,7 +112,6 @@ function Scanner() {
         }
       });
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function onFileChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -153,7 +149,7 @@ function Scanner() {
   const showOverlay = state.type === "idle";
 
   return (
-    <div className="flex h-[calc(100dvh-4rem)] flex-col overflow-hidden bg-night text-ink">
+    <div className="flex h-[calc(100dvh-4rem)] flex-col overflow-hidden bg-paper text-ink">
       <style jsx global>{`
         #qr-reader {
           border: none !important;
@@ -265,7 +261,7 @@ function Scanner() {
               />
               <Button
                 variant="secondary"
-                className="gap-2 rounded-full border-mist/50 bg-night/70 text-ink backdrop-blur hover:bg-fog"
+                className="gap-2 rounded-full border-mist/50 bg-paper/70 text-ink backdrop-blur hover:bg-fog"
                 onClick={() => fileInputRef.current?.click()}
               >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-4">
@@ -281,7 +277,7 @@ function Scanner() {
 
         {/* Camera error message (upload button above stays usable) */}
         {showOverlay && cameraError && (
-          <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex h-[calc(100%-9rem)] flex-col items-center justify-center bg-night/90 p-6 text-center">
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex h-[calc(100%-9rem)] flex-col items-center justify-center bg-paper/90 p-6 text-center">
             <div className="mb-4 flex size-16 items-center justify-center rounded-full bg-signal/10">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-8 text-signal">
                 <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
@@ -338,7 +334,7 @@ function Scanner() {
 
         {/* Processing overlay */}
         {state.type === "processing" && (
-          <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-night/80 backdrop-blur-sm">
+          <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-paper/80 backdrop-blur-sm">
             <span className="size-12 animate-spin rounded-full border-4 border-spot border-t-transparent" />
             <p className="mt-4 text-sm font-semibold text-spot">Verifying...</p>
           </div>

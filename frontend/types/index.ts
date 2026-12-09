@@ -1,8 +1,9 @@
-import type { ReactNode } from "react";
-
 export type Role = "student" | "volunteer" | "admin";
 
 export type RegistrationStatus = "PENDING" | "APPROVED" | "REJECTED";
+
+/** Where the student lives. Empty only on registrations made before the field existed. */
+export type StayType = "HOSTELLER" | "DAY_SCHOLAR" | "";
 
 export interface User {
   id: string;
@@ -31,7 +32,8 @@ export interface Registration {
   email: string;
   reg_number: string;
   phone: string;
-  stay_type: "HOSTELLER" | "DAY_SCHOLAR" | "";
+  stay_type: StayType;
+  /** UPI transaction ID the student typed in. */
   transaction_id: string;
   referral: string;
   payment_s3_key: string;
@@ -78,7 +80,7 @@ export interface CreateRegistrationInput {
   name: string;
   reg_number: string;
   phone: string;
-  stay_type: "HOSTELLER" | "DAY_SCHOLAR";
+  stay_type: Exclude<StayType, "">;
   transaction_id: string;
   referral?: string;
   payment_s3_key: string;

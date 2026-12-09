@@ -22,7 +22,7 @@ import {
 import { useApi } from "@/hooks/useApi";
 import { api } from "@/lib/api";
 import { getErrorMessage } from "@/lib/errors";
-import { cn, formatDateTime } from "@/lib/utils";
+import { formatDateTime } from "@/lib/utils";
 import type { Registration } from "@/types";
 
 const QUICK_REASONS = [
@@ -331,7 +331,7 @@ function ReviewBody({
                     </div>
                   }
                 >
-                  This removes their registration and screenshot. If they paid, you'll lose the record.
+                  This removes their registration and screenshot. If they paid, you&apos;ll lose the record.
                 </Alert>
               </motion.div>
             )}

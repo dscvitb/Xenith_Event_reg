@@ -1,65 +1,62 @@
 "use client";
 
 /**
- * The sticky night bar.
- * - Neon wordmark + amber "2.0" (the sign).
- * - Caps links, pink tube underline under the active one (layoutId="nav-tube").
- * - Role-aware: students see "My ticket" → /dashboard; admin → /admin and /scan; volunteer → /scan.
- * - Signed in: a circle avatar (initial) instead of the email chip. Hover or click
- *   reveals name, email, home link and Sign out.
- * - Phone sheet slides down with a clip-path wipe (menu-wipe).
+ * The sticky night bar over the club.
+ * - Neon wordmark (flickers on hover) + amber "2.0", and an "on air" light while
+ *   registration is open. The DSC and VIT Bhopal marks sit beside it as presenters.
+ * - Links: a soft lit pill follows the pointer; a pink tube sits under the active one.
+ * - A string of marquee bulbs along the bottom edge, with a slow wave of light.
+ * - Deepens and glows along its edge once the page scrolls.
+ * - Role-aware links; a signed-in user gets an avatar with name, email, home and Sign out.
+ * - Phones: a sheet that wipes down from the bar.
  */
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useMotionValueEvent, useScroll } from "motion/react";
+import { DscLogo, VitBhopalLogo } from "@/components/Presenters";
 import { useAuth } from "@/hooks/useAuth";
+import { useEvent } from "@/hooks/useEvent";
 import { ROLE_HOME } from "@/lib/config";
 import { cn } from "@/lib/utils";
+import type { Role } from "@/types";
 
 const SPRING = { type: "spring", stiffness: 420, damping: 34 } as const;
 const EASE = [0.16, 1, 0.3, 1] as const;
 
 type NavLink = { href: string; label: string };
 
-const STUDENT_LINKS: NavLink[] = [
-  { href: "/", label: "The show" },
-  { href: "/dashboard", label: "My ticket" },
-];
-const ADMIN_LINKS: NavLink[] = [
-  { href: "/", label: "The show" },
-   { href: "/dashboard", label: "My ticket" },
-  { href: "/admin", label: "Admin" },
-  { href: "/scan", label: "Scanner" }, // <-- Added Scanner for Admins
-];
-const VOLUNTEER_LINKS: NavLink[] = [
-  { href: "/", label: "The show" },
-  { href: "/scan", label: "Scanner" },
-];
+const LINKS: Record<Role | "guest", NavLink[]> = {
+  guest: [{ href: "/", label: "The show" }],
+  student: [
+    { href: "/", label: "The show" },
+    { href: "/dashboard", label: "My ticket" },
+  ],
+  admin: [
+    { href: "/", label: "The show" },
+    { href: "/dashboard", label: "My ticket" },
+    { href: "/admin", label: "Admin" },
+    { href: "/scan", label: "Scanner" },
+  ],
+  volunteer: [
+    { href: "/", label: "The show" },
+    { href: "/scan", label: "Scanner" },
+  ],
+};
 
+/** The event's own wordmark, lit in neon. The tube catches for a moment on hover. */
 export function Logo({ small = false }: { small?: boolean }) {
   return (
-    <Link
-      href="/"
-      aria-label="Xenith 2.0 — home"
-      className="inline-flex items-baseline gap-1.5"
-    >
+    <Link href="/" aria-label="Xenith 2.0 home" className="group inline-flex items-baseline gap-1.5">
       <span
         className={cn(
-          "neon leading-[0.86]",
+          "neon leading-[0.86] group-hover:animate-[neon-flicker_0.7s_linear]",
           small ? "text-2xl" : "text-[1.875rem]",
         )}
       >
         Xenith
       </span>
-      <span
-        className={cn(
-          "font-display text-spot",
-          small ? "text-base" : "text-[1.125rem]",
-        )}
-      >
-        2.0
-      </span>
+      <span className={cn("font-display text-spot", small ? "text-base" : "text-[1.125rem]")}>2.0</span>
     </Link>
   );
 }
@@ -68,20 +65,11 @@ export function Logo({ small = false }: { small?: boolean }) {
 function displayName(email: string, name?: string): string {
   const n = name?.trim();
   if (n) return n;
-  const local = email.split("@")[0] ?? email;
-  return local || email;
+  return email.split("@")[0] || email;
 }
 
-/** Round initial badge used in the desktop navbar and the mobile sheet. */
-function Avatar({
-  label,
-  active = false,
-  size = "md",
-}: {
-  label: string;
-  active?: boolean;
-  size?: "sm" | "md";
-}) {
+/** Round initial badge used in the desktop bar and the phone sheet. */
+function Avatar({ label, active = false, size = "md" }: { label: string; active?: boolean; size?: "sm" | "md" }) {
   const initial = (label.trim()[0] ?? "?").toUpperCase();
   return (
     <span
@@ -102,21 +90,25 @@ function Avatar({
 export default function Navbar() {
   const pathname = usePathname();
   const { status, user, signOut } = useAuth();
+  const { event } = useEvent();
   const [open, setOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [hovered, setHovered] = useState<string | null>(null);
+  const [scrolled, setScrolled] = useState(false);
+  const [lastPath, setLastPath] = useState(pathname);
 
   const menuRef = useRef<HTMLDivElement>(null);
   const closeTimer = useRef<number | null>(null);
 
-  // Close the phone sheet whenever we land on a new route.
-  useEffect(() => {
+  // Landing on a new route closes the phone sheet and the account menu.
+  if (lastPath !== pathname) {
+    setLastPath(pathname);
     setOpen(false);
-  }, [pathname]);
-
-  // Close the account menu when the route changes too.
-  useEffect(() => {
     setMenuOpen(false);
-  }, [pathname]);
+  }
+
+  const { scrollY } = useScroll();
+  useMotionValueEvent(scrollY, "change", (y) => setScrolled(y > 8));
 
   // While the phone sheet is open, don't scroll the page behind it.
   useEffect(() => {
@@ -145,13 +137,16 @@ export default function Navbar() {
     };
   }, [menuOpen]);
 
-  // Cleanup any lingering hover close timer.
+  // Clear any pending hover-close timer on unmount.
   useEffect(
     () => () => {
       if (closeTimer.current) window.clearTimeout(closeTimer.current);
     },
     [],
   );
+
+  // The sign-in page has its own stage; no bar there.
+  if (pathname === "/login") return null;
 
   function openMenu() {
     if (closeTimer.current) {
@@ -168,41 +163,69 @@ export default function Navbar() {
     closeTimer.current = window.setTimeout(() => setMenuOpen(false), 140);
   }
 
-  const links: NavLink[] = !user
-    ? [{ href: "/", label: "The show" }]
-    : user.role === "admin"
-      ? ADMIN_LINKS
-      : user.role === "volunteer"
-        ? VOLUNTEER_LINKS
-        : STUDENT_LINKS;
-
+  const links = LINKS[user?.role ?? "guest"];
   const isActive = (href: string) =>
-    href === "/"
-      ? pathname === "/"
-      : pathname === href || pathname.startsWith(`${href}/`);
+    href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
 
   const signedIn = status === "authenticated" && !!user;
-  const name = user ? displayName(user.email, (user as { name?: string }).name) : "";
+  const name = user ? displayName(user.email, user.name) : "";
+  const onAir = event?.registration_open === true;
 
   return (
-    <header className="sticky top-0 z-50 border-b border-mist/70 bg-paper/80 backdrop-blur-md">
-      <nav
-        aria-label="Primary"
-        className="mx-auto flex h-16 max-w-7xl items-center gap-6 px-5 sm:px-8"
-      >
-        <Logo />
+    <header
+      className={cn(
+        "sticky top-0 z-50 backdrop-blur-md transition-[background-color,box-shadow] duration-500",
+        scrolled
+          ? "bg-paper/92 shadow-[0_1px_0_0_rgb(255_62_154/0.35),0_10px_30px_-12px_rgb(255_62_154/0.35)]"
+          : "bg-paper/75",
+      )}
+    >
+      <nav aria-label="Primary" className="mx-auto flex h-16 max-w-7xl items-center gap-5 px-5 sm:px-8">
+        <div className="flex items-center gap-2.5">
+          <Logo />
+          {onAir && (
+            <span
+              title="Registration is open"
+              className="mb-3 size-2 rounded-full bg-neon animate-[on-air_2.4s_ease-out_infinite]"
+            >
+              <span className="sr-only">Registration is open</span>
+            </span>
+          )}
+        </div>
+
+        {/* Presenters */}
+        <motion.div
+          className="hidden items-center gap-3 border-l border-mist pl-5 md:flex"
+          aria-label="Presented by DSC and VIT Bhopal"
+          initial={{ opacity: 0, x: -6 }}
+          animate={{ opacity: 1, x: 0 }}
+          transition={{ delay: 0.15, duration: 0.6, ease: EASE }}
+        >
+          <DscLogo size={28} className="transition-transform duration-300 hover:-rotate-6 hover:scale-110" />
+          <VitBhopalLogo height={26} className="opacity-85 transition-opacity duration-300 hover:opacity-100" />
+        </motion.div>
 
         {/* Desktop links */}
-        <ul className="ml-auto hidden items-center gap-1 sm:flex">
+        <ul className="ml-auto hidden items-center gap-1 sm:flex" onMouseLeave={() => setHovered(null)}>
           {links.map((l) => {
             const active = isActive(l.href);
             return (
-              <li key={l.href}>
+              <li key={l.href} className="relative" onMouseEnter={() => setHovered(l.href)}>
+                {hovered === l.href && (
+                  <motion.span
+                    layoutId="nav-hover"
+                    aria-hidden
+                    className="absolute inset-0 rounded-full bg-fog/80 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.04)]"
+                    transition={SPRING}
+                  />
+                )}
                 <Link
                   href={l.href}
                   aria-current={active ? "page" : undefined}
+                  onFocus={() => setHovered(l.href)}
+                  onBlur={() => setHovered(null)}
                   className={cn(
-                    "caps relative block px-3 py-2 text-[0.75rem] transition-colors",
+                    "caps relative block rounded-full px-3.5 py-2 text-[0.75rem] transition-colors",
                     active ? "text-ink" : "text-muted hover:text-ink",
                   )}
                 >
@@ -211,7 +234,7 @@ export default function Navbar() {
                     <motion.span
                       layoutId="nav-tube"
                       aria-hidden
-                      className="absolute inset-x-3 -bottom-px h-[2px] rounded-full bg-neon shadow-[0_0_10px_1px_rgb(255_62_154/0.8)]"
+                      className="absolute inset-x-3.5 -bottom-[3px] h-[2px] rounded-full bg-neon shadow-[0_0_10px_1px_rgb(255_62_154/0.8)]"
                       transition={SPRING}
                     />
                   )}
@@ -224,24 +247,16 @@ export default function Navbar() {
         {/* Desktop auth */}
         <div className="hidden items-center gap-2 sm:flex">
           {status === "loading" ? (
-            <span
-              aria-hidden
-              className="h-10 w-10 animate-pulse rounded-full bg-fog"
-            />
+            <span aria-hidden className="size-10 animate-pulse rounded-full bg-fog" />
           ) : signedIn && user ? (
-            <div
-              ref={menuRef}
-              className="relative"
-              onMouseEnter={openMenu}
-              onMouseLeave={closeMenuSoon}
-            >
+            <div ref={menuRef} className="relative" onMouseEnter={openMenu} onMouseLeave={closeMenuSoon}>
               <button
                 type="button"
                 onClick={() => setMenuOpen((v) => !v)}
                 aria-haspopup="menu"
                 aria-expanded={menuOpen}
                 aria-controls="account-menu"
-                aria-label={`Account — ${name}`}
+                aria-label={`Account: ${name}`}
                 title={name}
                 className="rounded-full outline-none transition-transform duration-200 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-spot"
               >
@@ -279,11 +294,7 @@ export default function Navbar() {
                         onClick={() => setMenuOpen(false)}
                         className="block rounded-lg px-3 py-2 text-sm text-ink-soft transition-colors hover:bg-fog hover:text-ink"
                       >
-                        {user.role === "student"
-                          ? "Open my ticket"
-                          : user.role === "admin"
-                            ? "Open admin desk"
-                            : "Open scanner"}
+                        {user.role === "student" ? "Open my ticket" : user.role === "admin" ? "Open admin desk" : "Open scanner"}
                       </Link>
                       <button
                         type="button"
@@ -314,7 +325,7 @@ export default function Navbar() {
         {/* Phone menu trigger */}
         <button
           type="button"
-          className="ml-auto inline-flex size-10 items-center justify-center rounded-full border border-mist text-ink sm:hidden"
+          className="ml-auto inline-flex size-10 items-center justify-center rounded-full border border-mist text-ink transition-colors hover:border-neon/60 sm:hidden"
           aria-label={open ? "Close menu" : "Open menu"}
           aria-expanded={open}
           aria-controls="mobile-menu"
@@ -343,6 +354,9 @@ export default function Navbar() {
         </button>
       </nav>
 
+      {/* Marquee bulbs along the bottom edge */}
+      <div aria-hidden className="bulb-edge pointer-events-none absolute inset-x-0 -bottom-[2px] h-1" />
+
       {/* Phone sheet */}
       <AnimatePresence>
         {open && (
@@ -369,12 +383,15 @@ export default function Navbar() {
                       href={l.href}
                       aria-current={active ? "page" : undefined}
                       className={cn(
-                        "block border-b border-mist/60 py-4 text-xl font-semibold transition-colors",
+                        "flex items-center justify-between border-b border-mist/60 py-4 text-xl font-semibold transition-colors",
                         active ? "text-ink" : "text-ink-soft hover:text-ink",
                       )}
                       onClick={() => setOpen(false)}
                     >
                       {l.label}
+                      {active && (
+                        <span aria-hidden className="size-2 rounded-full bg-neon shadow-[0_0_8px_2px_rgb(255_62_154/0.7)]" />
+                      )}
                     </Link>
                   </motion.li>
                 );
@@ -384,7 +401,7 @@ export default function Navbar() {
                 initial={{ opacity: 0, x: -8 }}
                 animate={{ opacity: 1, x: 0 }}
                 transition={{ delay: 0.05 + links.length * 0.05, duration: 0.3 }}
-                className="pt-4 pb-2"
+                className="pb-2 pt-4"
               >
                 {signedIn && user ? (
                   <div className="space-y-3">
@@ -415,6 +432,17 @@ export default function Navbar() {
                     Sign in
                   </Link>
                 )}
+              </motion.li>
+
+              <motion.li
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ delay: 0.1 + links.length * 0.05, duration: 0.3 }}
+                className="flex items-center gap-3 border-t border-mist/60 pb-3 pt-4"
+                aria-label="Presented by DSC and VIT Bhopal"
+              >
+                <DscLogo size={28} />
+                <VitBhopalLogo height={24} />
               </motion.li>
             </ul>
           </motion.div>
